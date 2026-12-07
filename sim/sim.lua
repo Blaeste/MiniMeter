@@ -20,19 +20,66 @@ function UnitGUID(unit) return "Player-0000-00000001" end
 -- Who listens to what: listeners["PLAYER_LOGIN"] = { frame1, frame2, ... }
 local listeners = {}
 
-function CreateFrame(frameType)
-    local frame = { scripts = {} }
+-- Fake widgets (frames, textures, texts): they remember what the addon shows
+-- and ignore the rest (size, position, colors...)
+local Widget = {}   -- the methods every fake widget shares
 
-    function frame:RegisterEvent(event)
-        listeners[event] = listeners[event] or {}
-        table.insert(listeners[event], self)
-    end
+local function noop() end
 
-    function frame:SetScript(name, fn)
-        self.scripts[name] = fn
-    end
+local WidgetMeta = {
+    __index = function(self, key)
+        local method = Widget[key]
+        if method then return method end
+        -- WoW methods start with a capital letter: the ones we did not write do nothing
+        if key:match("^%u") then return noop end
+    end,
+}
 
+local function NewWidget()
+    return setmetatable({ scripts = {}, shown = true }, WidgetMeta)
+end
+
+function Widget:RegisterEvent(event)
+    listeners[event] = listeners[event] or {}
+    table.insert(listeners[event], self)
+end
+
+function Widget:SetScript(name, fn) self.scripts[name] = fn end
+function Widget:SetText(text) self.text = text end
+function Widget:SetValue(value) self.value = value end
+function Widget:Show() self.shown = true end
+function Widget:Hide() self.shown = false end
+function Widget:CreateTexture() return NewWidget() end
+function Widget:CreateFontString() return NewWidget() end
+
+function CreateFrame(frameType, name, parent, template)
+    local frame = NewWidget()
+    if name then _G[name] = frame end   -- a named frame is also a global, like in WoW
     return frame
+end
+
+UIParent = NewWidget()
+
+-- wipe(t) empties a table and keeps it (WoW has it, plain Lua does not)
+function wipe(t)
+    for key in pairs(t) do t[key] = nil end
+    return t
+end
+
+-- Fake timers: TickTimers() runs every ticker once, as if its interval had passed
+local tickers = {}
+C_Timer = {}
+
+function C_Timer.NewTicker(interval, callback)
+    local ticker = { interval = interval, callback = callback }
+    tickers[#tickers + 1] = ticker
+    return ticker
+end
+
+local function TickTimers()
+    for i = 1, #tickers do
+        tickers[i].callback(tickers[i])
+    end
 end
 
 -- Sends an event to every frame that listens to it
@@ -113,6 +160,18 @@ local function FriendSwing(amount)   Swing(FRIEND, "Friend", PARTY, MOB, "Traini
 local function StrangerSwing(amount) Swing(STRANGER, "Stranger", OUTSIDER, MOB, "Training Dummy", HOSTILE_NPC, amount) end
 local function MobHitsMe(amount)     Swing(MOB, "Training Dummy", HOSTILE_NPC, PLAYER, "Tester", ME, amount) end
 
+-- Prints what the window shows: its title and every visible bar
+local function DumpWindow()
+    local window = MiniMeterWindow
+    print("[" .. window.title.text .. "]")
+    for i = 1, #window.bars do
+        local bar = window.bars[i]
+        if bar.shown then
+            print(string.format("  %-12s %-14s bar %3d%%", bar.left.text, bar.right.text, bar.value * 100))
+        end
+    end
+end
+
 FireEvent("PLAYER_LOGIN")
 
 -- Combat 1: the player and a party member fight a mob
@@ -125,9 +184,13 @@ MobHitsMe(300)         -- damage taken, not damage done: not counted
 StrangerSwing(9999)    -- a player outside our group: ignored
 now = 105
 MySpell(1500)
+TickTimers()
+DumpWindow()
 now = 110
 FriendSwing(700)
 FireEvent("PLAYER_REGEN_ENABLED")
+TickTimers()
+DumpWindow()
 
 -- Combat 2
 now = 200
@@ -135,6 +198,8 @@ FriendSwing(400)
 now = 204
 MySwing(600)
 FireEvent("PLAYER_REGEN_ENABLED")
+TickTimers()
+DumpWindow()
 
 print(#ns.history .. " combats in history")
 

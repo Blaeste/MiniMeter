@@ -4,11 +4,11 @@
 local _, ns = ...
 
 
-local format = string.format
 local names = ns.names
 
 
 local Damage = ns.NewModule("damage")
+Damage.perSecond = true		-- the window also shows damage per second
 
 
 -- Adds one hit to its source's total, if the source is in our group
@@ -51,24 +51,3 @@ Damage.handlers.SWING_DAMAGE = OnSwingDamage
 Damage.handlers.SPELL_DAMAGE = OnSpellDamage
 Damage.handlers.SPELL_PERIODIC_DAMAGE = OnSpellDamage
 Damage.handlers.RANGE_DAMAGE = OnSpellDamage
-
-
--- Print each actor's damage, highest first (temporary, until we have a window)
-function Damage.Report(seg)
-	local data = seg.damage
-	local duration = seg.last - seg.first
-
-	--  List the GUIDs, then sort them by damage
-	local list = {}
-	for guid in pairs(data) do
-		list[#list + 1] = guid
-	end
-	table.sort(list, function(a, b) return data[a] > data[b] end)
-
-	for i = 1, #list do
-		local guid = list[i]
-		local total = data[guid]
-		local dps = duration > 0 and total / duration or 0
-		print(format(" %d. %s: %d (%.1f DPS)", i, names[guid], total, dps))
-	end
-end

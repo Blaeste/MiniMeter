@@ -1,8 +1,9 @@
 ## Interface: 11507
 ## Title: MiniMeter
 ## Notes: The lightest DPS meter
-## Version: 0.4
+## Version: 0.5
 
 Core.lua
 Segments.lua
 Modules\Damage.lua
+UI\Window.lua
