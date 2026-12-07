@@ -120,4 +120,4 @@ The last line is the benchmark: time per event and memory allocated over 1,000,0
 - A combat ends only when **you** leave combat. If you die while the group keeps fighting, or the group fights without you, the combat runs into the next one.
 - Pets are counted as separate actors, not merged with their owner.
 - The window always shows the Damage module, and its position is not saved between sessions yet.
-- `## Interface: 11507` in the `.toc` is a placeholder. The real interface number of WoW Forever, and whether its combat log is open to addons, have not been checked in game yet.
+- `## Interface: 11507` in the `.toc` is a placeholder. The real interface number of WoW Forever, and whether its combat log is open to addons, have not been checked in game yet. The [in-game test session](docs/in-game-test-session.md) checklist covers them.
