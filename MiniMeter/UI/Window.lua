@@ -2,19 +2,16 @@
 
 local _, ns = ...
 
-local format = string.format
 local min = math.min
-local sort = table.sort
-local wipe = wipe
+local GetCombatSessionFromType = C_DamageMeter.GetCombatSessionFromType
+local CLASS_COLORS = RAID_CLASS_COLORS
+
 
 local WIDTH = 220				-- window width, in pixels
 local BAR_HEIGHT = 18			-- height of one bar, gap included
 local MAX_BARS = 8				-- bars shown at most
 local TITLE_HEIGHT = 20			-- room for the title above the bars
 local REFRESH = 0.25			-- seconds between two refreshes (4 per second)
-
-local names = ns.names
-local module = ns.modules[1]	-- the module shown (only dmg for now)
 
 
 ----------------------------------------------------------------
@@ -39,7 +36,7 @@ background:SetColorTexture(0, 0, 0, 0.6)
 
 local title = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 title:SetPoint("TOPLEFT", 6, -4)
-title:SetText("MiniMeter")
+title:SetText("MiniMeter - Damage")
 window.title = title
 
 
@@ -57,8 +54,6 @@ local function GetBar(i)
 	bar:SetSize(WIDTH - 4, BAR_HEIGHT - 2)
 	bar:SetPoint("TOPLEFT", 2, -TITLE_HEIGHT - (i - 1) * BAR_HEIGHT)
 	bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-	bar:SetStatusBarColor(0.8, 0.3, 0.2)
-	bar:SetMinMaxValues(0, 1)
 
 	bar.left = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	bar.left:SetPoint("LEFT", 4, 0)
@@ -73,53 +68,40 @@ end
 ----------------------------------------------------------------
 -- Refresh
 ----------------------------------------------------------------
-local order = {}		-- GUIDs sorted by value, the same table at every refresh
-local sortData			-- the values the comparison reads, set just before sorting
-
--- Comparison for table.sort: highest value first
-local function ByValue(a, b)
-	return sortData[a] > sortData[b]
-end
-
-local drawnSeg, drawnLast	-- the combat on screen, and its last event when drawn
-
 local function Refresh()
-	local seg = ns.current or ns.history[1]
-	if not seg then return end
-	if seg == drawnSeg and seg.last == drawnLast then return end -- nothing new
-	drawnSeg, drawnLast = seg, seg.last
+	if not ns.dirty then return end		-- the game's meter has not changed
+	ns.dirty = false
 
-	-- Sort the actors by value, reusing the same table
-	local data = seg[module.name]
-	wipe(order)
-	for guid in pairs(data) do
-		order[#order + 1] = guid
-	end
-	sortData = data
-	sort(order, ByValue)
+	local session = GetCombatSessionFromType(ns.SESSION_CURRENT, ns.meterType)
+	if not session then return end
 
-	local duration = seg.last - seg.first
-	local top = data[order[1]]		-- the highest value fills the whole bar
-	local shown = min(#order, MAX_BARS)
+	-- The sources come sorted by the game, highest first.
+	-- In combat, the amounts and names are secret: we pass them to the
+	-- widgets as they are, wihout any calculation or comparison.
+	local sources = session.combatSources
+	local shown = min(#sources, MAX_BARS)
 
 	for i = 1, shown do
-		local guid = order[i]
-		local value = data[guid]
+		local source = sources[i]
 		local bar = GetBar(i)
-		bar:SetValue(top > 0 and value / top or 0)
-		bar.left:SetText(i .. ". " .. names[guid])
-		if module.perSecond and duration > 0 then
-			bar.right:SetText(format("%d (%.1f)", value, value / duration))
+		bar:SetMinMaxValues(0, session.maxAmount or 0)	-- the highest fills the bar
+		bar:SetValue(source.totalAmount)
+		bar.left:SetFormattedText("%d. %s", i, source.name)
+		bar.right:SetFormattedText("%d (%.1f)", source.totalAmount, source.amountPerSecond)
+
+		-- The class is never sercret: color the bar with it
+		local color = CLASS_COLORS[source.classFilename]
+		if color then
+			bar:SetStatusBarColor(color.r, color.g, color.b)
 		else
-			bar.right:SetText(format("%d", value))
+			bar:SetStatusBarColor(0.5, 0.5, 0.5)	-- not class (pet, creature..)
 		end
 		bar:Show()
 	end
-	for i = shown + 1, #bars do		-- hide the bars we don't need
+
+	for i = shown + 1, #bars do		-- hide the bars ze don't need
 		bars[i]:Hide()
 	end
-
-	title:SetText(format("MiniMeter - Combat #%d (%d s)", seg.id, duration))
 end
 
 C_Timer.NewTicker(REFRESH, Refresh)

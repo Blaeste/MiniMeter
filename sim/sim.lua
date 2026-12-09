@@ -5,17 +5,60 @@ local ADDON = "MiniMeter"
 local ns = {}   -- the private table WoW gives to the addon
 
 ----------------------------------------------------------------
+-- Secret values: in combat, the game gives the addon numbers and names it
+-- can display but not read. Here a secret is a table that raises an error
+-- on arithmetic, comparison, indexing or call, like in game.
+-- Differences with the game: type() says "table", and string.format()
+-- refuses it (the widgets accept it, and that's what the addon uses).
+----------------------------------------------------------------
+local Secret = {}   -- metatable of every fake secret, and the key of its real value
+
+local function Forbidden()
+    error("attempt to use a secret value (arithmetic, comparison, index or call)", 2)
+end
+
+Secret.__add, Secret.__sub, Secret.__mul, Secret.__div = Forbidden, Forbidden, Forbidden, Forbidden
+Secret.__mod, Secret.__pow, Secret.__unm = Forbidden, Forbidden, Forbidden
+Secret.__lt, Secret.__le, Secret.__index, Secret.__call = Forbidden, Forbidden, Forbidden, Forbidden
+
+local function MakeSecret(value)
+    return setmetatable({ [Secret] = value }, Secret)
+end
+
+-- The real value behind a secret (in game, only the widgets can do that)
+local function Reveal(value)
+    if getmetatable(value) == Secret then return rawget(value, Secret) end
+    return value
+end
+
+-- Reveal() on every value of a list
+local function RevealAll(...)
+    if select("#", ...) == 0 then return end
+    return Reveal((...)), RevealAll(select(2, ...))
+end
+
+-- Concatenation is allowed: it gives a secret string
+function Secret.__concat(a, b)
+    return MakeSecret(Reveal(a) .. Reveal(b))
+end
+
+function issecretvalue(value)
+    return getmetatable(value) == Secret
+end
+
+----------------------------------------------------------------
 -- Fake WoW API (global on purpose: the addon looks it up in the globals)
 ----------------------------------------------------------------
 function GetBuildInfo()
-    return "1.15.7", "00000", "Dec 7 2026", 11507
+    return "1.60.1", "00000", "Dec 9 2026", 16001
 end
 
-local now = 0   -- fake clock: the scenario moves time forward
-function GetTime() return now end
-
 function UnitName(unit) return "Tester" end
-function UnitGUID(unit) return "Player-0000-00000001" end
+
+RAID_CLASS_COLORS = {
+    MAGE    = { r = 0.25, g = 0.78, b = 0.92 },
+    WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
+}
 
 -- Who listens to what: listeners["PLAYER_LOGIN"] = { frame1, frame2, ... }
 local listeners = {}
@@ -26,12 +69,25 @@ local Widget = {}   -- the methods every fake widget shares
 
 local function noop() end
 
+-- Real WoW methods that change nothing we check: they do nothing here
+local IGNORED = {
+    "SetSize", "SetPoint", "SetAllPoints", "SetClampedToScreen",
+    "SetMovable", "EnableMouse", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
+    "SetColorTexture", "SetStatusBarTexture", "SetStatusBarColor",
+}
+for i = 1, #IGNORED do
+    Widget[IGNORED[i]] = noop
+end
+
+-- Any other name with a capital letter is a typo, or a method the simulator
+-- does not know yet: stop at the addon's line that uses it
 local WidgetMeta = {
     __index = function(self, key)
         local method = Widget[key]
         if method then return method end
-        -- WoW methods start with a capital letter: the ones we did not write do nothing
-        if key:match("^%u") then return noop end
+        if key:match("^%u") then
+            error("unknown widget method '" .. key .. "' (typo, or add it to the simulator)", 2)
+        end
     end,
 }
 
@@ -44,9 +100,12 @@ function Widget:RegisterEvent(event)
     table.insert(listeners[event], self)
 end
 
+-- Widgets accept secrets: they reveal them to display them
 function Widget:SetScript(name, fn) self.scripts[name] = fn end
-function Widget:SetText(text) self.text = text end
-function Widget:SetValue(value) self.value = value end
+function Widget:SetText(text) self.text = Reveal(text) end
+function Widget:SetFormattedText(fmt, ...) self.text = string.format(fmt, RevealAll(...)) end
+function Widget:SetMinMaxValues(min, max) self.min, self.max = Reveal(min), Reveal(max) end
+function Widget:SetValue(value) self.value = Reveal(value) end
 function Widget:Show() self.shown = true end
 function Widget:Hide() self.shown = false end
 function Widget:CreateTexture() return NewWidget() end
@@ -59,12 +118,6 @@ function CreateFrame(frameType, name, parent, template)
 end
 
 UIParent = NewWidget()
-
--- wipe(t) empties a table and keeps it (WoW has it, plain Lua does not)
-function wipe(t)
-    for key in pairs(t) do t[key] = nil end
-    return t
-end
 
 -- Fake timers: TickTimers() runs every ticker once, as if its interval had passed
 local tickers = {}
@@ -93,25 +146,65 @@ local function FireEvent(event, ...)
     end
 end
 
--- Fake combat log: the values of the current event, and how many there are
-local cleuArgs, cleuCount = {}, 0
+----------------------------------------------------------------
+-- Fake game meter (C_DamageMeter): the game adds up the damage itself
+----------------------------------------------------------------
+local inCombat = false   -- in combat, the meter's numbers and names are secret
+local fight = {}         -- the current fight: { name, class, total }, highest first
+local duration = 0       -- seconds since the fight started
+local reads = 0          -- how many times the addon read the meter
 
-function CombatLogGetCurrentEventInfo()
-    return unpack(cleuArgs, 1, cleuCount)
+C_DamageMeter = {}
+
+function C_DamageMeter.IsDamageMeterAvailable()
+    return true, nil
 end
 
--- Stores the values of the next combat log event (without creating a table)
-local function SetCombatLog(...)
-    cleuCount = select("#", ...)
-    for i = 1, cleuCount do
-        cleuArgs[i] = select(i, ...)
+-- Hides a value behind a secret, only in combat
+local function HideInCombat(value)
+    if inCombat then return MakeSecret(value) end
+    return value
+end
+
+-- Builds a new session table at each call, like the game
+function C_DamageMeter.GetCombatSessionFromType(sessionType, meterType)
+    reads = reads + 1
+    local sources = {}
+    for i = 1, #fight do
+        local actor = fight[i]
+        sources[i] = {
+            name = HideInCombat(actor.name),
+            classFilename = actor.class,
+            totalAmount = HideInCombat(actor.total),
+            amountPerSecond = HideInCombat(duration > 0 and actor.total / duration or 0),
+            isLocalPlayer = actor.name == UnitName("player"),
+        }
     end
+    return {
+        combatSources = sources,
+        maxAmount = HideInCombat(fight[1] and fight[1].total or 0),
+        durationSeconds = HideInCombat(duration),
+    }
 end
 
--- Stores a combat log event, then fires it
-local function FireCombatLog(...)
-    SetCombatLog(...)
-    FireEvent("COMBAT_LOG_EVENT_UNFILTERED")
+-- Comparison for table.sort: highest total first
+local function ByTotal(a, b)
+    return a.total > b.total
+end
+
+-- One hit counted by the game's meter: it updates the fight and fires its event
+local function Damage(name, class, amount)
+    local actor
+    for i = 1, #fight do
+        if fight[i].name == name then actor = fight[i] end
+    end
+    if not actor then
+        actor = { name = name, class = class, total = 0 }
+        fight[#fight + 1] = actor
+    end
+    actor.total = actor.total + amount
+    table.sort(fight, ByTotal)
+    FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 1)
 end
 
 ----------------------------------------------------------------
@@ -129,36 +222,6 @@ end
 ----------------------------------------------------------------
 -- Scenario
 ----------------------------------------------------------------
-local PLAYER   = UnitGUID("player")
-local FRIEND   = "Player-0000-00000002"
-local STRANGER = "Player-0000-00000003"
-local MOB      = "Creature-0-0000-0000-00000-12345-0000000001"
-
--- Flags: who is who (lesson 5 explains the bits)
-local ME, PARTY, OUTSIDER, HOSTILE_NPC = 0x511, 0x512, 0x518, 0xa48
-
--- A melee hit: no spell info, the amount comes right away
-local function Swing(srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, amount)
-    FireCombatLog(now, "SWING_DAMAGE", false,
-        srcGUID, srcName, srcFlags, 0,
-        dstGUID, dstName, dstFlags, 0,
-        amount, -1, 1, nil, nil, nil, false, false, false, false)
-end
-
--- A spell hit: spellId, spellName and spellSchool come before the amount
-local function Spell(srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId, spellName, amount)
-    FireCombatLog(now, "SPELL_DAMAGE", false,
-        srcGUID, srcName, srcFlags, 0,
-        dstGUID, dstName, dstFlags, 0,
-        spellId, spellName, 4,
-        amount, -1, 4, nil, nil, nil, false, false, false, false)
-end
-
-local function MySpell(amount)       Spell(PLAYER, "Tester", ME, MOB, "Training Dummy", HOSTILE_NPC, 133, "Fireball", amount) end
-local function MySwing(amount)       Swing(PLAYER, "Tester", ME, MOB, "Training Dummy", HOSTILE_NPC, amount) end
-local function FriendSwing(amount)   Swing(FRIEND, "Friend", PARTY, MOB, "Training Dummy", HOSTILE_NPC, amount) end
-local function StrangerSwing(amount) Swing(STRANGER, "Stranger", OUTSIDER, MOB, "Training Dummy", HOSTILE_NPC, amount) end
-local function MobHitsMe(amount)     Swing(MOB, "Training Dummy", HOSTILE_NPC, PLAYER, "Tester", ME, amount) end
 
 -- Prints what the window shows: its title and every visible bar
 local function DumpWindow()
@@ -167,72 +230,35 @@ local function DumpWindow()
     for i = 1, #window.bars do
         local bar = window.bars[i]
         if bar.shown then
-            print(string.format("  %-12s %-14s bar %3d%%", bar.left.text, bar.right.text, bar.value * 100))
+            local fill = bar.max > 0 and bar.value / bar.max or 0
+            print(string.format("  %-12s %-14s bar %3d%%", bar.left.text, bar.right.text, fill * 100))
         end
     end
 end
 
 FireEvent("PLAYER_LOGIN")
 
--- Combat 1: the player and a party member fight a mob
-now = 100
-MySpell(1000)
-now = 101
-MySwing(250)
-FriendSwing(500)
-MobHitsMe(300)         -- damage taken, not damage done: not counted
-StrangerSwing(9999)    -- a player outside our group: ignored
-now = 105
-MySpell(1500)
-TickTimers()
-DumpWindow()
-now = 110
-FriendSwing(700)
-FireEvent("PLAYER_REGEN_ENABLED")
+-- Combat: the window only gets secret values, and must still show them
+inCombat = true
+duration = 2
+Damage("Tester", "MAGE", 1000)
+Damage("Friend", "WARRIOR", 500)
 TickTimers()
 DumpWindow()
 
--- Combat 2
-now = 200
-FriendSwing(400)
-now = 204
-MySwing(600)
-FireEvent("PLAYER_REGEN_ENABLED")
+duration = 10
+Damage("Friend", "WARRIOR", 1400)   -- Friend goes first
 TickTimers()
 DumpWindow()
+inCombat = false
 
-print(#ns.history .. " combats in history")
+-- Nothing changed in the game's meter: the window must not read it again
+TickTimers()
+TickTimers()
+print(reads .. " reads of the game's meter (expected: 2)")
 
-----------------------------------------------------------------
--- Benchmark: how much does one combat log event cost?
-----------------------------------------------------------------
-local function Benchmark(n)
-    SetCombatLog(now, "SPELL_DAMAGE", false,
-        PLAYER, "Tester", 0x511, 0,
-        MOB, "Training Dummy", 0xa48, 0,
-        133, "Fireball", 4,
-        100, -1, 4, nil, nil, nil, false, false, false, false)
-
-    -- 1. Speed, with the garbage collector working normally, like in game
-    collectgarbage("collect")
-    local t0 = os.clock()
-    for i = 1, n do
-        FireEvent("COMBAT_LOG_EVENT_UNFILTERED")
-    end
-    collectgarbage("collect")   -- also count the time to clean up our garbage
-    local elapsed = os.clock() - t0
-
-    -- 2. Memory, with the garbage collector stopped: every byte allocated stays visible
-    collectgarbage("stop")
-    local mem0 = collectgarbage("count")
-    for i = 1, n do
-        FireEvent("COMBAT_LOG_EVENT_UNFILTERED")
-    end
-    local garbage = collectgarbage("count") - mem0
-    collectgarbage("restart")
-
-    print(string.format("%d events: %.3f us/event, %.1f KB allocated",
-        n, elapsed / n * 1e6, garbage))
-end
-
-Benchmark(1000000)
+-- The meter is reset: the window empties
+fight = {}
+FireEvent("DAMAGE_METER_RESET")
+TickTimers()
+DumpWindow()
