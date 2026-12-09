@@ -6,6 +6,8 @@ local addonName, ns = ...
 
 -- Values of Blizzard's enums
 ns.SESSION_CURRENT = 1	-- Enum.DamageMeterSessionType.Current: the fight in progress, or the last one
+ns.SESSION_OVERALL = 0	-- Enum.DamageMeterSessionType.Overall: everything since the last reset
+
 ns.MODES = {
 	{ key = "damage",		label = "Damage",		type = 0,	perSecond = true },
 	{ key = "healing",		label = "Healing",		type = 2,	perSecond = true },
@@ -17,7 +19,8 @@ ns.MODES = {
 ns.mode = ns.MODES[1]
 
 ns.dirty = true			-- true = the game's meter changed since the window drew it
-ns.view = nil			-- sessionID of the past fight shown, nil = the current fight
+ns.view = nil			-- the fight shown: a sessionID, nil = the current fight, ns.OVERALL = the total
+ns.OVERALL = "overall"	-- a string: it can't be mistaken for a sessionID, which is a number
 
 
 ----------------------------------------------------------------
@@ -36,6 +39,13 @@ function ns.SetMode(key)
 		end
 	end
 	return false
+end
+
+
+-- Shows a fight: a sessionID, nil = the current fight, ns.OVERALL = the overall total
+function ns.SetView(view)
+	ns.view = view
+	ns.dirty = true
 end
 
 
@@ -89,8 +99,7 @@ events.DAMAGE_METER_CURRENT_SESSION_UPDATED = MarkDirty
 
 -- The game's meter was emptied: the past fights are gone, back to the current one
 function events.DAMAGE_METER_RESET()
-	ns.view = nil
-	ns.dirty = true
+	ns.SetView(nil)
 end
 
 

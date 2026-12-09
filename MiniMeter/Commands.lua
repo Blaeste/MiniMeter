@@ -21,10 +21,21 @@ function commands.reset()
 end
 
 
+function commands.current()
+	ns.SetView(nil)
+end
+
+
+function commands.overall()
+	ns.SetView(ns.OVERALL)
+end
+
+
 function commands.help()
 	print("|cff33ff99" .. addonName .. "|r commands:")
 	print("  /mm - show or hide the window")
 	print("  /mm show, hide, reset, help")
+	print("  /mm current, overall - the current fight, or everything since the last reset")
 	local keys = {}
 	for i = 1, #ns.MODES do
 		keys[i] = ns.MODES[i].key

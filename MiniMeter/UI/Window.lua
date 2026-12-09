@@ -85,9 +85,13 @@ local function ViewPosition(list)
 end
 
 
--- Reads the fight to show and writes its name in the title:
+-- Reads the fight to show and writes its name in the title: the overall total,
 -- the past fight ns.view if the game still keeps it, else the current fight
 local function ReadSession()
+	if ns.view == ns.OVERALL then
+		title:SetFormattedText("%s: Overall", ns.mode.label)
+		return GetCombatSessionFromType(ns.SESSION_OVERALL, ns.mode.type)
+	end
 	if ns.view then
 		local list = GetAvailableCombatSessions()
 		local pos = ViewPosition(list)
@@ -152,18 +156,25 @@ end
 ----------------------------------------------------------------
 
 -- Moves through the fights: -1 = the one before, +1 = the one after.
--- Positions 1 to #list are the fights the game keeps, #list + 1 is the current one.
+-- Positions 1 to #list are the fights the game keeps, #list + 1 is the current one,
+-- #list + 2 the overall total.
 local function Step(delta)
 	local list = GetAvailableCombatSessions()
 	local current = #list + 1
-	local pos = (ViewPosition(list) or current) + delta
-	if pos < 1 or pos > current then return end		-- already at the end
-	if pos == current then
-		ns.view = nil
-	else
-		ns.view = list[pos].sessionID
+	local overall = #list + 2
+	local pos = ViewPosition(list) or current
+	if ns.view == ns.OVERALL then
+		pos = overall
 	end
-	ns.dirty = true
+	pos = pos + delta
+	if pos < 1 or pos > overall then return end		-- already at the end
+	if pos == overall then
+		ns.SetView(ns.OVERALL)
+	elseif pos == current then
+		ns.SetView(nil)
+	else
+		ns.SetView(list[pos].sessionID)
+	end
 end
 
 
@@ -191,6 +202,13 @@ window.nextButton = nextButton
 local prevButton = NewButton("<", 16, function() Step(-1) end)
 prevButton:SetPoint("RIGHT", nextButton, "LEFT", -2, 0)
 window.prevButton = prevButton
+
+
+-- The mouse wheel over the window browses the fights too: up = older, down = newer
+window:EnableMouseWheel(true)
+window:SetScript("OnMouseWheel", function(self, delta)
+	Step(-delta)	-- delta = 1 when the wheel turns up, -1 when it turns down
+end)
 
 
 -- The title stops before the arrows: a long name is cut

@@ -73,7 +73,7 @@ local function noop() end
 -- Real WoW methods that change nothing we check: they do nothing here
 local IGNORED = {
     "SetSize", "SetAllPoints", "SetClampedToScreen",
-    "SetMovable", "EnableMouse", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
+    "SetMovable", "EnableMouse", "EnableMouseWheel", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
     "SetColorTexture", "SetStatusBarTexture", "SetStatusBarColor",
     "SetJustifyH", "SetWordWrap", "SetNormalFontObject", "SetHighlightFontObject",
 }
@@ -106,7 +106,7 @@ end
 local SCRIPTS = {
     OnEvent = true, OnUpdate = true, OnClick = true, OnEnter = true, OnLeave = true,
     OnDragStart = true, OnDragStop = true, OnMouseDown = true, OnMouseUp = true,
-    OnShow = true, OnHide = true,
+    OnShow = true, OnHide = true, OnMouseWheel = true,
 }
 
 function Widget:SetScript(name, fn)
@@ -172,11 +172,14 @@ local function FireEvent(event, ...)
 end
 
 ----------------------------------------------------------------
--- Fake game meter (C_DamageMeter): the game adds up the damage itself
--- and keeps the finished fights, each with its own sessionID
+-- Fake game meter (C_DamageMeter): the game adds up the damage itself,
+-- keeps the finished fights, each with its own sessionID, and the overall total
 ----------------------------------------------------------------
+local SESSION_OVERALL, SESSION_CURRENT = 0, 1   -- Enum.DamageMeterSessionType
+
 local inCombat = false   -- in combat, the meter's numbers and names are secret
 local current            -- the fight in progress, or the last one: { name, actors, duration }
+local overall            -- everything since the last reset, counted like a fight
 local past = {}          -- the finished fights the game keeps, oldest first (+ id)
 local nextID = 1         -- sessionID of the next finished fight
 local reads = 0          -- how many times the addon read a fight
@@ -186,6 +189,28 @@ local function NewFight(name)
     return { name = name, byType = {}, duration = 0 }
 end
 current = NewFight("Current")
+overall = NewFight("Overall")
+
+-- The first line of the addon in the call stack, "file:line: ". A function that
+-- ends with "return F(...)" is no longer in the stack (tail call): then it's the
+-- line that called that function.
+local function AddonLine()
+    for level = 2, 30 do
+        local info = debug.getinfo(level, "Sl")
+        if not info then break end
+        if info.short_src:sub(1, #ADDON + 1) == ADDON .. "/" then
+            return info.short_src .. ":" .. info.currentline .. ": "
+        end
+    end
+    return ""
+end
+
+-- Like the game, an argument of the wrong type is an error
+local function CheckNumber(value, n, fname)
+    if type(value) ~= "number" then
+        error(AddonLine() .. string.format("bad argument #%d to '%s' (number expected, got %s)", n, fname, type(value)), 0)
+    end
+end
 
 C_DamageMeter = {}
 
@@ -222,10 +247,16 @@ local function BuildSession(fight, meterType)
 end
 
 function C_DamageMeter.GetCombatSessionFromType(sessionType, meterType)
-    return BuildSession(current, meterType)
+    CheckNumber(sessionType, 1, "GetCombatSessionFromType")
+    CheckNumber(meterType, 2, "GetCombatSessionFromType")
+    if sessionType == SESSION_OVERALL then return BuildSession(overall, meterType) end
+    if sessionType == SESSION_CURRENT then return BuildSession(current, meterType) end
+    error("session type " .. sessionType .. " is not simulated (0 = Overall, 1 = Current)", 2)
 end
 
 function C_DamageMeter.GetCombatSessionFromID(sessionID, meterType)
+    CheckNumber(sessionID, 1, "GetCombatSessionFromID")
+    CheckNumber(meterType, 2, "GetCombatSessionFromID")
     for i = 1, #past do
         if past[i].id == sessionID then return BuildSession(past[i], meterType) end
     end
@@ -242,6 +273,7 @@ end
 
 function C_DamageMeter.ResetAllCombatSessions()
     current = NewFight("Current")
+    overall = NewFight("Overall")
     past = {}
     FireEvent("DAMAGE_METER_RESET")
 end
@@ -251,12 +283,12 @@ local function ByTotal(a, b)
     return a.total > b.total
 end
 
--- One amount counted by the game's meter: it updates the fight and fires its event
-local function Count(meterType, name, class, amount)
-    local actors = current.byType[meterType]
+-- Adds an amount to a player of a fight, and keeps the players sorted
+local function AddTo(fight, meterType, name, class, amount)
+    local actors = fight.byType[meterType]
     if not actors then
         actors = {}
-        current.byType[meterType] = actors
+        fight.byType[meterType] = actors
     end
     local actor
     for i = 1, #actors do
@@ -268,6 +300,13 @@ local function Count(meterType, name, class, amount)
     end
     actor.total = actor.total + amount
     table.sort(actors, ByTotal)
+end
+
+-- One amount counted by the game's meter: it updates the fight and the
+-- overall total, and fires its event
+local function Count(meterType, name, class, amount)
+    AddTo(current, meterType, name, class, amount)
+    AddTo(overall, meterType, name, class, amount)
     FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", meterType, 1)
 end
 
@@ -285,6 +324,7 @@ end
 -- The fight ends: the game keeps it in its list, and still shows it as the current one
 local function EndFight(duration)
     current.duration = duration
+    overall.duration = overall.duration + duration   -- the total counts the time in combat
     current.id = nextID
     nextID = nextID + 1
     past[#past + 1] = current
@@ -410,6 +450,15 @@ local function Click(name)
     TickTimers()
 end
 
+-- Turns the mouse wheel over the window (1 = up, -1 = down), then lets the window refresh
+local function Wheel(delta)
+    print(delta > 0 and "-- wheel up" or "-- wheel down")
+    local handler = MiniMeterWindow.scripts.OnMouseWheel
+    assert(handler, "the window has no OnMouseWheel script")
+    handler(MiniMeterWindow, delta)
+    TickTimers()
+end
+
 -- Types a slash command like "/mm healing", then lets the window refresh.
 -- The game finds the command in the SLASH_NAME1, SLASH_NAME2... globals,
 -- and calls SlashCmdList.NAME with the rest of the line.
@@ -473,6 +522,22 @@ Click("nextButton")
 DumpWindow()
 CheckWindow("Damage: Current", "1. Friend")
 
+print("-- > > : the overall total of both fights, the second click does nothing")
+Click("nextButton")
+Click("nextButton")
+DumpWindow()
+CheckWindow("Damage: Overall", "1. Friend", "2500 (166.7)")
+
+Wheel(1)    -- up: the fight before, the current one
+CheckWindow("Damage: Current", "1. Friend")
+Wheel(-1)   -- down: the overall total again
+CheckWindow("Damage: Overall", "1. Friend")
+Slash("/mm current")
+CheckWindow("Damage: Current", "1. Friend")
+Slash("/mm overall")
+CheckWindow("Damage: Overall", "1. Friend")
+Slash("/mm current")
+
 print("-- modes: healing, then interrupts (no amount per second)")
 Slash("/mm healing")
 DumpWindow()
@@ -494,10 +559,21 @@ TickTimers()
 DumpWindow()
 CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
 
+print("-- /mm overall during fight 3: the total adds it live")
+Slash("/mm overall")
+CheckWindow("Damage: Overall", "1. Friend")   -- Friend 2500, Tester 2100
+Damage("Tester", "MAGE", 500)
+TickTimers()
+DumpWindow()
+CheckWindow("Damage: Overall", "1. Tester", "2600 (173.3)")
+
 print("-- Reset: everything is emptied, back to the current fight")
 Click("resetButton")
 DumpWindow()
 CheckWindow("Damage: Current", nil)
+Slash("/mm overall")
+CheckWindow("Damage: Overall", nil)   -- the total too
+Slash("/mm current")
 
 print("-- hide, show, and the window's position")
 Slash("/mm healing")
