@@ -25,7 +25,7 @@ Versions up to v0.5 read the combat log (`COMBAT_LOG_EVENT_UNFILTERED`). On WoW 
 ## Install
 
 1. Find your AddOns folder: `<WoW folder>/<game version folder>/Interface/AddOns/`. Create it if it doesn't exist.
-2. Copy the `MiniMeter/` folder into it, or link it so your edits are live:
+2. Download `MiniMeter-<version>.zip` from the [Releases](https://github.com/Blaeste/MiniMeter/releases) page and extract it into that folder. You get `Interface/AddOns/MiniMeter/MiniMeter.toc`. Or, from a clone of this repository, copy the `MiniMeter/` folder into it, or link it so your edits are live:
 
    ```sh
    ln -s "$PWD/MiniMeter" "<WoW folder>/<game version folder>/Interface/AddOns/MiniMeter"
