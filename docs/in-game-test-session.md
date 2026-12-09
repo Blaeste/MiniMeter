@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.8**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar browse the past fights, and `Reset` empties the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.9**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -25,7 +25,7 @@ Or with plain git, which asks for your GitHub login:
 git clone https://github.com/Blaeste/MiniMeter.git
 ```
 
-If the game is running while you update, quit it completely and start it again. v0.8 adds a file (`Commands.lua`) and changes the `.toc`, which the game reads only at startup: a `/reload` is not enough.
+If the game is running while you update, quit it completely and start it again. Since v0.8, the addon has one more file (`Commands.lua`) and a changed `.toc`, which the game reads only at startup: a `/reload` is not enough.
 
 ## 2. Install the addon
 
@@ -90,7 +90,7 @@ Find a training dummy, or easy mobs if there is no dummy.
 4. Start a new fight.
    - [ ] The window starts again from zero.
 
-## 5. Past fights and reset
+## 5. Past fights, overall total and reset
 
 1. Do 3 short fights on the dummy. Between two fights, wait until you are out of combat.
 2. Click `<` once.
@@ -100,19 +100,33 @@ Find a training dummy, or easy mobs if there is no dummy.
    - [ ] Each click goes to an **older** fight, down to `(1/<count>)`. If `<` goes to newer fights instead, the game lists its fights from the newest: note it, it's a one-line fix.
    - [ ] At the end, more clicks change nothing.
 4. Click `>` until the title is `Damage: Current` again.
+5. Click `>` once more.
+   - [ ] The title is `Damage: Overall`, and your bar adds up all your fights since the last reset.
    - [ ] More clicks on `>` change nothing.
-5. Go back to a past fight with `<`, then start a new fight.
+6. With the mouse over the window, turn the mouse wheel.
+   - [ ] Up goes to older fights, like `<`. Down goes to newer ones, like `>`, up to `Damage: Overall`.
+   - [ ] It works over the title, the bars and the buttons. Note where it doesn't.
+   - [ ] The camera doesn't zoom while the mouse is over the window.
+7. Go back to a past fight with `<`, then start a new fight.
    - [ ] The window stays on the past fight during the new one.
    - [ ] Clicking `>` up to `Damage: Current` shows the new fight, live.
-6. Type `/reload`, then click `<`.
+   - [ ] One more `>`: `Damage: Overall` adds the new fight, live.
+8. Type `/reload`, then click `<`.
    - Are the past fights still there? Write it down.
-7. Out of combat, click `Reset`.
+   - Type `/mm overall`: is the overall total still there? Write it down, then type `/mm current`.
+9. Out of combat, click `Reset`.
    - [ ] The bars disappear, and the title is `Damage: Current`.
    - [ ] `<` changes nothing: there is no past fight left.
-8. During a fight, click `Reset`.
-   - Does it empty the window? Is there a blocking message or a Lua error? Write down what happens.
+   - [ ] `/mm overall` shows an empty window too. Type `/mm current` to go back.
+10. During a fight, click `Reset`.
+    - Does it empty the window? Is there a blocking message or a Lua error? Write down what happens.
 
-After many fights, note the count shown in the title with `<`: it is the number of fights the game keeps.
+After many fights, note the count shown in the title with `<`: it is the number of fights the game keeps. Once that count stops growing, the game drops its oldest fight at each new one. Does the overall total still count the dropped fights? To find out:
+1. Write down your damage in `Damage: Overall`.
+2. Do one more fight, and write down your damage in `Damage: Current`.
+3. Look at `Damage: Overall` again.
+
+If it went up by exactly the damage of that fight, the overall total keeps every fight since the last reset.
 
 ## 6. Commands and saved settings
 
@@ -121,7 +135,9 @@ After many fights, note the count shown in the title with `<`: it is the number 
    - If another addon answers instead, `/mm` is already taken: note it, and type `/minimeter` instead of `/mm` for the rest of the session.
 2. Type `/mm` twice.
    - [ ] The first one hides the window, the second one shows it again.
-3. Try each mode during a fight: type the command, then do what it counts.
+3. Type `/mm overall`, then `/mm current`.
+   - [ ] The title becomes `Damage: Overall`, then `Damage: Current`.
+4. Try each mode during a fight: type the command, then do what it counts.
 
    | Command | Title | What to do |
    |---|---|---|
@@ -135,12 +151,12 @@ After many fights, note the count shown in the title with `<`: it is the number 
    - [ ] The title changes at once, even during a fight.
    - [ ] For interrupts and dispels, the right of the bar shows a count, without a number in parentheses.
    - Write down which modes show bars. For a mode that stays empty, or gives a Lua error, note which one: the game may not count it on WoW Forever.
-4. Type `/mm what`.
+5. Type `/mm what`.
    - [ ] The list of commands shows up, and the title doesn't change.
-5. Type `/mm healing`, drag the window to another place, then type `/mm hide` and `/reload`.
+6. Type `/mm healing`, drag the window to another place, then type `/mm hide` and `/reload`.
    - [ ] After the reload, the window stays hidden.
    - [ ] `/mm show` shows it where you left it, with the title `Healing: Current`.
-6. Quit the game completely, start it again, and enter the world.
+7. Quit the game completely, start it again, and enter the world.
    - [ ] The window is still where you left it, with the title `Healing: Current`.
    - [ ] In the Forever game folder, the file `WTF/Account/<your account>/SavedVariables/MiniMeter.lua` exists and holds `MiniMeterDB`, with `mode = "healing"`.
    - Type `/mm damage` to go back to damage for the rest of the session.
@@ -200,6 +216,10 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | A new fight keeps the window on the past fight | yes / no |
 | Number of fights the game keeps | |
 | Past fights still there after `/reload` | yes / no |
+| `>` after `Damage: Current` shows `Damage: Overall` | yes / no |
+| Mouse wheel browses the fights | yes / no / not over: ___ |
+| Overall total still there after `/reload` | yes / no |
+| Overall total keeps the fights the list dropped | yes / no / not tested |
 | `Reset` out of combat empties the window | yes / no |
 | `Reset` during a fight | works / blocked / error: ___ |
 | Command that answers | `/mm` / only `/minimeter` |
