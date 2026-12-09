@@ -58,6 +58,7 @@ function UnitName(unit) return "Tester" end
 RAID_CLASS_COLORS = {
     MAGE    = { r = 0.25, g = 0.78, b = 0.92 },
     WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
+    PRIEST  = { r = 1.00, g = 1.00, b = 1.00 },
 }
 
 -- Who listens to what: listeners["PLAYER_LOGIN"] = { frame1, frame2, ... }
@@ -71,7 +72,7 @@ local function noop() end
 
 -- Real WoW methods that change nothing we check: they do nothing here
 local IGNORED = {
-    "SetSize", "SetPoint", "SetAllPoints", "SetClampedToScreen",
+    "SetSize", "SetAllPoints", "SetClampedToScreen",
     "SetMovable", "EnableMouse", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
     "SetColorTexture", "SetStatusBarTexture", "SetStatusBarColor",
     "SetJustifyH", "SetWordWrap", "SetNormalFontObject", "SetHighlightFontObject",
@@ -122,6 +123,13 @@ function Widget:SetMinMaxValues(min, max) self.min, self.max = Reveal(min), Reve
 function Widget:SetValue(value) self.value = Reveal(value) end
 function Widget:Show() self.shown = true end
 function Widget:Hide() self.shown = false end
+function Widget:SetShown(shown) self.shown = shown and true or false end
+function Widget:IsShown() return self.shown end
+
+-- Position: the widget remembers its last SetPoint, and GetPoint gives it back
+function Widget:SetPoint(...) self.point = { ... } end
+function Widget:GetPoint() return unpack(self.point or {}) end
+function Widget:ClearAllPoints() self.point = nil end
 function Widget:CreateTexture() return NewWidget() end
 function Widget:CreateFontString() return NewWidget() end
 
@@ -132,6 +140,9 @@ function CreateFrame(frameType, name, parent, template)
 end
 
 UIParent = NewWidget()
+
+-- Slash commands: the addon puts its function in SlashCmdList.NAME
+SlashCmdList = {}
 
 -- Fake timers: TickTimers() runs every ticker once, as if its interval had passed
 local tickers = {}
@@ -170,8 +181,9 @@ local past = {}          -- the finished fights the game keeps, oldest first (+ 
 local nextID = 1         -- sessionID of the next finished fight
 local reads = 0          -- how many times the addon read a fight
 
+-- A fight: its actors for each meter type, byType[type] = { { name, class, total }, ... }, highest first
 local function NewFight(name)
-    return { name = name, actors = {}, duration = 0 }   -- actors: { name, class, total }, highest first
+    return { name = name, byType = {}, duration = 0 }
 end
 current = NewFight("Current")
 
@@ -188,11 +200,12 @@ local function HideInCombat(value)
 end
 
 -- Builds a new session table from a fight at each call, like the game
-local function BuildSession(fight)
+local function BuildSession(fight, meterType)
     reads = reads + 1
+    local actors = fight.byType[meterType] or {}
     local sources = {}
-    for i = 1, #fight.actors do
-        local actor = fight.actors[i]
+    for i = 1, #actors do
+        local actor = actors[i]
         sources[i] = {
             name = HideInCombat(actor.name),
             classFilename = actor.class,
@@ -203,18 +216,18 @@ local function BuildSession(fight)
     end
     return {
         combatSources = sources,
-        maxAmount = HideInCombat(fight.actors[1] and fight.actors[1].total or 0),
+        maxAmount = HideInCombat(actors[1] and actors[1].total or 0),
         durationSeconds = HideInCombat(fight.duration),
     }
 end
 
 function C_DamageMeter.GetCombatSessionFromType(sessionType, meterType)
-    return BuildSession(current)
+    return BuildSession(current, meterType)
 end
 
 function C_DamageMeter.GetCombatSessionFromID(sessionID, meterType)
     for i = 1, #past do
-        if past[i].id == sessionID then return BuildSession(past[i]) end
+        if past[i].id == sessionID then return BuildSession(past[i], meterType) end
     end
 end
 
@@ -238,9 +251,13 @@ local function ByTotal(a, b)
     return a.total > b.total
 end
 
--- One hit counted by the game's meter: it updates the fight and fires its event
-local function Damage(name, class, amount)
-    local actors = current.actors
+-- One amount counted by the game's meter: it updates the fight and fires its event
+local function Count(meterType, name, class, amount)
+    local actors = current.byType[meterType]
+    if not actors then
+        actors = {}
+        current.byType[meterType] = actors
+    end
     local actor
     for i = 1, #actors do
         if actors[i].name == name then actor = actors[i] end
@@ -251,8 +268,12 @@ local function Damage(name, class, amount)
     end
     actor.total = actor.total + amount
     table.sort(actors, ByTotal)
-    FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 1)
+    FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", meterType, 1)
 end
+
+local function Damage(name, class, amount)    Count(0, name, class, amount) end
+local function Heal(name, class, amount)      Count(2, name, class, amount) end
+local function Interrupt(name, class)         Count(5, name, class, 1) end
 
 -- A new fight starts: the current session starts again from zero
 local function StartFight(name)
@@ -274,13 +295,68 @@ end
 ----------------------------------------------------------------
 -- Load the addon like WoW does
 ----------------------------------------------------------------
-for line in io.lines(ADDON .. "/" .. ADDON .. ".toc") do
-    line = line:gsub("\r", "")   -- strip Windows line endings
-    if line ~= "" and line:sub(1, 1) ~= "#" then
-        local path = ADDON .. "/" .. line:gsub("\\", "/")
-        local chunk = assert(loadfile(path))   -- compile the file into a function
-        chunk(ADDON, ns)                       -- call it with (name, ns): that's the "..."
+local TOC = ADDON .. "/" .. ADDON .. ".toc"
+local baseline   -- the globals that exist before the addon is loaded: the fake WoW
+
+-- Runs every file of the .toc, gives back the saved variables, then logs in
+local function LoadAddon(saved)
+    if not baseline then
+        baseline = {}
+        for key in pairs(_G) do baseline[key] = true end
     end
+    for line in io.lines(TOC) do
+        line = line:gsub("\r", "")   -- strip Windows line endings
+        if line ~= "" and line:sub(1, 1) ~= "#" then
+            local path = ADDON .. "/" .. line:gsub("\\", "/")
+            local chunk = assert(loadfile(path))   -- compile the file into a function
+            chunk(ADDON, ns)                       -- call it with (name, ns): that's the "..."
+        end
+    end
+    -- After the files, the game sets the saved variables read from the disk
+    for name, value in pairs(saved or {}) do
+        _G[name] = value
+    end
+    FireEvent("PLAYER_LOGIN")
+end
+
+-- The names listed after "## SavedVariables:" in the .toc
+local function SavedVariableNames()
+    local names = {}
+    for line in io.lines(TOC) do
+        local list = line:match("^## SavedVariables:%s*(.-)%s*$")
+        if list then
+            for name in list:gmatch("[^,%s]+") do names[#names + 1] = name end
+        end
+    end
+    return names
+end
+
+local function Copy(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for key, v in pairs(value) do copy[key] = Copy(v) end
+    return copy
+end
+
+local function Wipe(t)
+    for key in pairs(t) do t[key] = nil end
+end
+
+-- Like /reload: the game writes the saved variables to the disk, forgets
+-- everything the addon created, then loads it again
+local function Reload()
+    local saved = {}
+    for _, name in ipairs(SavedVariableNames()) do
+        saved[name] = Copy(_G[name])
+    end
+    for key in pairs(_G) do
+        if not baseline[key] then _G[key] = nil end   -- the addon's globals
+    end
+    Wipe(listeners)
+    Wipe(tickers)
+    Wipe(SlashCmdList)
+    ns = {}
+    LoadAddon(saved)
 end
 
 ----------------------------------------------------------------
@@ -290,7 +366,11 @@ end
 -- Prints what the window shows: its title and every visible bar
 local function DumpWindow()
     local window = MiniMeterWindow
-    print("[" .. window.title.text .. "]")
+    if not window.shown then
+        print("[window hidden]")
+        return
+    end
+    print("[" .. tostring(window.title.text) .. "]")   -- nil: never drawn yet
     for i = 1, #window.bars do
         local bar = window.bars[i]
         if bar.shown then
@@ -309,12 +389,17 @@ local function Check(what, got, expected)
     end
 end
 
--- Checks the title of the window and the name on its first bar (nil = no bar shown)
-local function CheckWindow(title, firstBar)
+-- Checks the title of the window, the name on its first bar (nil = no bar shown),
+-- and, if given, the text on the right of the first bar
+local function CheckWindow(title, firstBar, firstRight)
     local window = MiniMeterWindow
     Check("title", window.title.text, title)
     local bar = window.bars[1]
-    Check("first bar", bar and bar.shown and bar.left.text or nil, firstBar)
+    local shown = bar and bar.shown
+    Check("first bar", shown and bar.left.text or nil, firstBar)
+    if firstRight ~= nil then
+        Check("first bar, right", shown and bar.right.text or nil, firstRight)
+    end
 end
 
 -- Clicks a button of the window, then lets the window refresh
@@ -325,7 +410,28 @@ local function Click(name)
     TickTimers()
 end
 
-FireEvent("PLAYER_LOGIN")
+-- Types a slash command like "/mm healing", then lets the window refresh.
+-- The game finds the command in the SLASH_NAME1, SLASH_NAME2... globals,
+-- and calls SlashCmdList.NAME with the rest of the line.
+local function Slash(line)
+    print("> " .. line)
+    local command, rest = line:match("^(%S+)%s*(.*)$")
+    for name, handler in pairs(SlashCmdList) do
+        for i = 1, 9 do
+            if _G["SLASH_" .. name .. i] == command then
+                handler(rest)
+                TickTimers()
+                return
+            end
+        end
+    end
+    error("unknown slash command " .. command)
+end
+
+-- First session: nothing saved yet
+LoadAddon()
+Check("first session: mode saved", MiniMeterDB.mode, "damage")
+Check("first session: shown saved", MiniMeterDB.shown, true)
 
 -- Fight 1, then fight 2: in combat, the window only gets secret values
 StartFight("Training Dummy")
@@ -336,10 +442,14 @@ EndFight(5)
 StartFight("Hogger")
 Damage("Tester", "MAGE", 800)
 Damage("Friend", "WARRIOR", 2000)
+Heal("Healer", "PRIEST", 1200)
+Interrupt("Tester", "MAGE")
+Interrupt("Friend", "WARRIOR")
+Interrupt("Friend", "WARRIOR")
 current.duration = 4   -- 4 seconds into the fight
 TickTimers()
 DumpWindow()
-CheckWindow("Current fight", "1. Friend")
+CheckWindow("Damage: Current", "1. Friend", "2000 (500.0)")
 EndFight(10)
 
 -- Nothing changed in the game's meter: the window must not read it again
@@ -355,13 +465,25 @@ Click("prevButton")
 Click("prevButton")
 Click("prevButton")
 DumpWindow()
-CheckWindow("Training Dummy (1/2)", "1. Tester")
+CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
 
 print("-- > > : back to the current fight")
 Click("nextButton")
 Click("nextButton")
 DumpWindow()
-CheckWindow("Current fight", "1. Friend")
+CheckWindow("Damage: Current", "1. Friend")
+
+print("-- modes: healing, then interrupts (no amount per second)")
+Slash("/mm healing")
+DumpWindow()
+CheckWindow("Healing: Current", "1. Healer", "1200 (120.0)")
+Slash("/mm interrupts")
+DumpWindow()
+CheckWindow("Interrupts: Current", "1. Friend", "2")
+Slash("/mm what")   -- unknown word: the help, and the mode doesn't change
+CheckWindow("Interrupts: Current", "1. Friend")
+Slash("/mm DAMAGE")   -- capitals work too
+CheckWindow("Damage: Current", "1. Friend")
 
 print("-- fight 3 starts while fight 1 is shown: the window stays on fight 1")
 Click("prevButton")
@@ -370,11 +492,43 @@ StartFight("Ragnaros")
 Damage("Tester", "MAGE", 300)
 TickTimers()
 DumpWindow()
-CheckWindow("Training Dummy (1/2)", "1. Tester")
+CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
 
 print("-- Reset: everything is emptied, back to the current fight")
 Click("resetButton")
 DumpWindow()
-CheckWindow("Current fight", nil)
+CheckWindow("Damage: Current", nil)
+
+print("-- hide, show, and the window's position")
+Slash("/mm healing")
+local window = MiniMeterWindow
+window.point = { "TOPLEFT", UIParent, "TOPLEFT", 100, -50 }   -- the player drags the window there
+window.scripts.OnDragStop(window)
+Check("position saved", MiniMeterDB.point, "TOPLEFT")
+Check("position saved, x", MiniMeterDB.x, 100)
+
+Slash("/mm hide")
+DumpWindow()
+Check("hidden", window.shown, false)
+before = reads
+Heal("Healer", "PRIEST", 400)   -- the meter changes while the window is hidden
+TickTimers()
+Check("reads while hidden", reads - before, 0)
+Slash("/mm")   -- no word: show or hide
+DumpWindow()
+Check("shown again", window.shown, true)
+CheckWindow("Healing: Current", "1. Healer")
+Slash("/mm hide")
+
+print("-- /reload: the settings come back")
+Reload()
+window = MiniMeterWindow
+DumpWindow()
+Check("after /reload: hidden", window.shown, false)
+local point, _, relativePoint, x, y = window:GetPoint()
+Check("after /reload: position", string.format("%s %s %d %d", tostring(point), tostring(relativePoint), x or 0, y or 0), "TOPLEFT TOPLEFT 100 -50")
+Slash("/mm show")
+DumpWindow()
+CheckWindow("Healing: Current", "1. Healer")
 
 print(failures == 0 and "All checks passed" or failures .. " check(s) failed")

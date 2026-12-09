@@ -29,7 +29,12 @@ window:SetMovable(true)
 window:EnableMouse(true)
 window:RegisterForDrag("LeftButton")
 window:SetScript("OnDragStart", window.StartMoving)
-window:SetScript("OnDragStop", window.StopMovingOrSizing)
+window:SetScript("OnDragStop", function(self)
+	self:StopMovingOrSizing()
+	-- Remember where it is: its point, the point of the screen it's attached to, and the gap
+	local point, _, relativePoint, x, y = self:GetPoint()
+	ns.db.point, ns.db.relativePoint, ns.db.x, ns.db.y = point, relativePoint, x, y
+end)
 
 -- Dark, half transparent background
 local background = window:CreateTexture(nil, "BACKGROUND")
@@ -87,13 +92,13 @@ local function ReadSession()
 		local list = GetAvailableCombatSessions()
 		local pos = ViewPosition(list)
 		if pos then
-			title:SetFormattedText("%s (%d/%d)", list[pos].name, pos, #list)
-			return GetCombatSessionFromID(ns.view, ns.meterType)
+			title:SetFormattedText("%s: %s (%d/%d)", ns.mode.label, list[pos].name, pos, #list)
+			return GetCombatSessionFromID(ns.view, ns.mode.type)
 		end
-		ns.view = nil 	-- the game no longer keeps that fight
+		ns.view = nil	-- the game no longer keeps that fight
 	end
-	title:SetText("Current fight")
-	return GetCombatSessionFromType(ns.SESSION_CURRENT, ns.meterType)
+	title:SetFormattedText("%s: Current", ns.mode.label)
+	return GetCombatSessionFromType(ns.SESSION_CURRENT, ns.mode.type)
 end
 
 
@@ -102,6 +107,7 @@ end
 ----------------------------------------------------------------
 local function Refresh()
 	if not ns.dirty then return end		-- the game's meter has not changed
+	if not window:IsShown() then return end	-- hidden: redraw when it's shown again
 	ns.dirty = false
 
 	local session = ReadSession()
@@ -119,7 +125,11 @@ local function Refresh()
 		bar:SetMinMaxValues(0, session.maxAmount or 0)	-- the highest fills the bar
 		bar:SetValue(source.totalAmount)
 		bar.left:SetFormattedText("%d. %s", i, source.name)
-		bar.right:SetFormattedText("%d (%.1f)", source.totalAmount, source.amountPerSecond)
+		if ns.mode.perSecond then
+			bar.right:SetFormattedText("%d (%.1f)", source.totalAmount, source.amountPerSecond)
+		else
+			bar.right:SetFormattedText("%d", source.totalAmount)
+		end
 
 		-- The class is never secret: color the bar with it
 		local color = CLASS_COLORS[source.classFilename]
@@ -185,5 +195,28 @@ window.prevButton = prevButton
 
 -- The title stops before the arrows: a long name is cut
 title:SetPoint("RIGHT", prevButton, "LEFT", -4, 0)
+
+
+----------------------------------------------------------------
+-- Settings
+----------------------------------------------------------------
+
+-- Puts the window back where it was, shown or hidden (at login, once the settings are loaded)
+function ns.RestoreWindow()
+	local db = ns.db
+	if db.point then
+		window:ClearAllPoints()
+		window:SetPoint(db.point, UIParent, db.relativePoint, db.x, db.y)
+	end
+	window:SetShown(db.shown)
+end
+
+
+-- Shows or hides the window, and remembers it
+function ns.SetShown(shown)
+	ns.db.shown = shown
+	window:SetShown(shown)
+end
+
 
 C_Timer.NewTicker(REFRESH, Refresh)
