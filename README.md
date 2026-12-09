@@ -1,18 +1,20 @@
 # MiniMeter
 
-A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **WoW Forever** (Classic client, Lua 5.1).
+A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **WoW Forever** (Lua 5.1).
 
-The goals are **exact numbers**, **zero memory allocated per combat log event**, and a small footprint: about 1 MB in a 25-player raid, where popular meters use hundreds.
+WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can no longer read the combat log. MiniMeter shows the numbers of the **game's own meter** (`C_DamageMeter`) instead: the game adds up the damage, MiniMeter displays it. The goal is a small footprint: it reads the game's meter only when it changed, at most 4 times per second.
 
 ## Status
 
-**v0.5.** MiniMeter records the damage done by every member of your group (you, party, raid) and keeps the last 5 combats. A movable window shows the combat in progress, or the last one, as bars: rank, name, damage and damage per second. It refreshes 4 times per second, and only when the numbers changed.
+**v0.6.** MiniMeter shows the damage done by each player in the current fight, or the last one, as the game's meter counts it. A movable window shows them as bars, live during the fight: rank, name, damage and damage per second, colored by class.
 
 ```
-MiniMeter - Combat #1 (10 s)
-  1. Tester    2750 (275.0)
-  2. Friend    1200 (120.0)
+MiniMeter - Damage
+  1. Friend    1900 (190.0)
+  2. Tester    1000 (100.0)
 ```
+
+Versions up to v0.5 read the combat log (`COMBAT_LOG_EVENT_UNFILTERED`). On WoW Forever, registering that event is forbidden to addons: the game blocks the addon with the message "blocked from an action only available to the Blizzard UI". That code is kept under the git tag `v0.5`.
 
 ## Install
 
@@ -31,59 +33,53 @@ Reload after editing a `.lua` file: `/reload`. Adding a file or editing the `.to
 
 ```mermaid
 flowchart LR
-    CLEU["COMBAT_LOG_EVENT_UNFILTERED"] --> Dispatch["Core.lua<br/>Dispatch"]
-    Dispatch -->|"no handler for this subevent"| Drop["ignored"]
-    Dispatch -->|"nobody from the group involved"| Drop
-    Dispatch -->|"first event of a combat"| Start["Segments.lua<br/>StartSegment"]
-    Dispatch --> Handlers["module handlers<br/>(Modules/Damage.lua)"]
-    Handlers --> Data["seg.damage[guid] = total"]
-    Regen["PLAYER_REGEN_ENABLED"] --> End["Segments.lua<br/>EndSegment"]
-    End --> History["history (last 5)"]
-    Ticker["C_Timer ticker<br/>every 0.25 s"] --> Window["UI/Window.lua<br/>Refresh"]
-    Data -.->|"read if changed"| Window
+    Meter["Game's meter<br/>(C_DamageMeter)"] -->|"DAMAGE_METER_* events"| Core["Core.lua<br/>MarkDirty"]
+    Core --> Dirty["ns.dirty = true"]
+    Ticker["C_Timer ticker<br/>every 0.25 s"] --> Refresh["UI/Window.lua<br/>Refresh"]
+    Dirty -.->|"read the meter only if set"| Refresh
+    Refresh -->|"GetCombatSessionFromType<br/>(Current, DamageDone)"| Meter
+    Refresh --> Bars["bars: rank, name,<br/>damage (per second)"]
 ```
 
 | File | Role |
 |---|---|
-| `MiniMeter/Core.lua` | Receives game events. Routes each combat log subevent to the module handlers through a dispatch table (`handlers[subevent]` → list of functions). Drops events where nobody from the group is involved (affiliation bits of the flags: mine, party, raid). |
-| `MiniMeter/Segments.lua` | The combat in progress (`ns.current`) and the last 5 finished combats (`ns.history`, newest first). A combat starts at its first group event and ends when the player leaves combat. Its duration runs from the first to the last event, using the combat log timestamps. |
-| `MiniMeter/Modules/Damage.lua` | Damage done by each group member: `SWING_DAMAGE`, `SPELL_DAMAGE`, `SPELL_PERIODIC_DAMAGE`, `RANGE_DAMAGE`. |
-| `MiniMeter/UI/Window.lua` | The window. Shows the module's data as bars, sorted by value, at most 8. Redraws only when the combat's last event changed. Bars are created once and reused. |
+| `MiniMeter/Core.lua` | Receives game events. At login, checks that the game's meter is available (`C_DamageMeter.IsDamageMeterAvailable`) and prints the reason if it isn't. When the meter changes (`DAMAGE_METER_COMBAT_SESSION_UPDATED`, `DAMAGE_METER_CURRENT_SESSION_UPDATED`, `DAMAGE_METER_RESET`), it only sets the flag `ns.dirty`. |
+| `MiniMeter/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set, reads the current fight from the game (`C_DamageMeter.GetCombatSessionFromType`) and shows at most 8 players as bars, in the order the game gives them. Bars are created once and reused, and colored by class. |
 
-### Writing a module
+The game's meter returns a new table at each read:
 
 ```lua
-local _, ns = ...
-local MyModule = ns.NewModule("mymodule")   -- its data lives in seg.mymodule
-
--- Called for every SPELL_HEAL that involves the group
-MyModule.handlers.SPELL_HEAL = function(seg, timestamp, subevent, hideCaster,
-        srcGUID, srcName, srcFlags, srcRaidFlags,
-        dstGUID, dstName, dstFlags, dstRaidFlags, ...)
-    -- update seg.mymodule here
-end
-
-MyModule.perSecond = true   -- optional: the window also shows the value per second
-
--- Optional: called when a combat ends
-function MyModule.Report(seg) end
+session = {
+	maxAmount = 1900,		-- the highest total
+	combatSources = {		-- one entry per player
+		{ name = "Friend", classFilename = "WARRIOR", totalAmount = 1900, amountPerSecond = 190 },
+		{ name = "Tester", classFilename = "MAGE",    totalAmount = 1000, amountPerSecond = 100 },
+	},
+}
 ```
 
-To be shown by the window, a module stores **one number per actor**: `seg.mymodule[guid] = value`. Add the file to `MiniMeter.toc`, after `Segments.lua` and before `UI\Window.lua`. The core and the other modules stay untouched.
+The first argument of `GetCombatSessionFromType` chooses the fight (`1` = current or last one, `0` = everything since the last reset), the second one what is counted (`0` = damage done). Both are values of Blizzard's enums `Enum.DamageMeterSessionType` and `Enum.DamageMeterType`, stored in `ns.SESSION_CURRENT` and `ns.meterType`.
+
+### Secret values
+
+In combat, the game hides the names and amounts behind **secret values**. An addon can store them, pass them to a function, test them (`if x then`, `x or 0`) and give them to widgets: `FontString:SetText`, `FontString:SetFormattedText`, `StatusBar:SetMinMaxValues`, `StatusBar:SetValue`. Arithmetic, comparisons and indexing raise a Lua error at once. `classFilename` is never secret.
+
+So MiniMeter computes nothing and sorts nothing: the game gives the damage per second, and the highest amount (`maxAmount`) fills a whole bar.
 
 ### Performance rules
 
-- **No allocation in the combat log path**: no table, string or closure created per event.
-- **Filter early**: one table lookup drops the subevents no module listens to.
-- **Lean data**: one number per actor per combat (`seg.damage[guid] = total`). Names are stored once, in `ns.names`, shared by all combats and modules.
-- **Locals over globals**: the API functions used in the hot path are copied into locals.
-- **Cheap display**: the window refreshes at most 4 times per second, skips the refresh when nothing changed, and reuses its sort table and its bars. It allocates nothing when idle, and only the texts that change in combat.
+- **Read only when it changed**: the meter events only set a flag. The window reads the game's meter, which builds a new table each time, only when the flag is set, and at most 4 times per second.
+- **Let the widgets format**: texts go through `SetFormattedText`, which formats inside the game and accepts secret values. No Lua string is created for them.
+- **Reuse**: bars are created the first time they are needed, then reused.
+- **Locals over globals**: `C_DamageMeter.GetCombatSessionFromType` and `RAID_CLASS_COLORS` are copied into locals.
 
 ## Testing without the game
 
-`sim/sim.lua` is a fake WoW written in plain Lua 5.1. It loads the addon the way the game does: it reads the `.toc` and calls each file with `(addonName, ns)`. It provides the API the addon uses, fires a scripted combat, prints what the window shows, then measures the cost of one combat log event.
+`sim/sim.lua` is a fake WoW written in plain Lua 5.1. It loads the addon the way the game does: it reads the `.toc` and calls each file with `(addonName, ns)`. It provides the API the addon uses, including a fake `C_DamageMeter` that adds up the damage of a scripted fight, then prints what the window shows.
 
-Its fake frames remember what the addon displays (texts, bar values, shown or hidden) and ignore sizes, positions and fonts. A layout mistake only shows up in game.
+- **Fake secret values**: during the scripted fight, every name and amount is a secret, a table that raises an error on arithmetic, comparison, indexing or call. Only the fake widgets reveal them. A calculation on a secret fails at the addon's line, as in game. Two differences: `type()` says `"table"`, and `string.format()` refuses a secret, where the game accepts it.
+- **Strict widgets**: its fake frames remember what the addon displays (texts, bar values, shown or hidden) and ignore a list of real methods (sizes, positions, colors). Any other method name raises an error, which catches typos like `SetMinMaxValue`. A method the simulator doesn't know yet raises the same error: add it to its list. A layout mistake only shows up in game.
+- **Read count**: it counts how many times the addon reads the game's meter, to check that the window reads it only when it changed.
 
 It needs **Lua 5.1**, the version WoW uses. Newer versions behave differently. To build it without root:
 
@@ -96,11 +92,11 @@ mkdir -p ~/.local/bin && cp src/lua src/luac ~/.local/bin/
 Then, from the repository root:
 
 ```sh
-luac -p MiniMeter/*.lua MiniMeter/Modules/*.lua   # syntax check only
-lua sim/sim.lua                                   # scenario + benchmark
+luac -p MiniMeter/*.lua MiniMeter/UI/*.lua   # syntax check only
+lua sim/sim.lua                              # scenario
 ```
 
-The last line is the benchmark: time per event and memory allocated over 1,000,000 events. Expect about 0.6 to 1 µs per event, depending on the machine, and **0 KB allocated**.
+Expected output: the window during the fight, then `2 reads of the game's meter (expected: 2)`, then an empty window after the meter is reset.
 
 ## Roadmap
 
@@ -109,15 +105,17 @@ The last line is the benchmark: time per event and memory allocated over 1,000,0
 - [x] v0.3 Combat log and dispatch table
 - [x] v0.4 Whole group, combat segments and history, Damage module
 - [x] v0.5 Window with bars, refreshed a few times per second
-- [ ] Combat end based on the whole group, not only the player
-- [ ] Saved settings and `/mm` slash commands
-- [ ] Healing module (with overhealing)
-- [ ] Dispels, interrupts and deaths modules
+- [x] v0.6 Read the game's meter (`C_DamageMeter`) instead of the combat log, forbidden on WoW Forever
+- [ ] `/mm` slash commands, saved settings, and the choice of what the window shows (damage, healing, interrupts...)
+- [ ] Past fights and the overall total
+- [ ] Damage per spell
 - [ ] Profiling and optimization
 
 ## Known limitations
 
-- A combat ends only when **you** leave combat. If you die while the group keeps fighting, or the group fights without you, the combat runs into the next one.
-- Pets are counted as separate actors, not merged with their owner.
-- The window always shows the Damage module, and its position is not saved between sessions yet.
-- `## Interface: 11507` in the `.toc` is a placeholder. The real interface number of WoW Forever, and whether its combat log is open to addons, have not been checked in game yet. The [in-game test session](docs/in-game-test-session.md) checklist covers them.
+- The window always shows the damage done in the current or last fight. Its position is not saved between sessions yet.
+- The numbers are the game's: what counts as damage, and when a fight starts and ends, is decided by the game's meter.
+- Not checked in game yet, and covered by the [in-game test session](docs/in-game-test-session.md) checklist:
+  - `## Interface: 16001` in the `.toc` is taken from ForeverMeter, an addon for WoW Forever.
+  - The order of the bars: ForeverMeter's code says the game gives the players sorted, highest first.
+  - The three `DAMAGE_METER_*` event names.

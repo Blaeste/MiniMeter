@@ -1,12 +1,18 @@
 # In-game test session
 
-This is the checklist for the first test of MiniMeter in the real game, on WoW Forever. Until now it has only run in the simulator. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
+This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.5**: damage of the whole group, a bar window, and the last 5 combats. The [last section](#if-v06-is-done) covers v0.6, if lesson 6 is typed by then.
+The repository is at **v0.6**: the window shows the damage done in the current fight, read from the game's own meter (`C_DamageMeter`). The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
-The repository is private, so you need to be logged in to GitHub on that machine. With the GitHub CLI:
+If the repository is already cloned on that machine, from the first session, update it:
+
+```sh
+git pull
+```
+
+Otherwise, clone it. The repository is private, so you need to be logged in to GitHub on that machine. With the GitHub CLI:
 
 ```sh
 gh auth login
@@ -20,6 +26,8 @@ git clone https://github.com/Blaeste/MiniMeter.git
 ```
 
 ## 2. Install the addon
+
+Skip this step if the link from the first session is still there.
 
 1. Find the game folder of WoW Forever. In the World of Warcraft folder, it sits next to `_retail_` and `_classic_era_`. Write its name in the results table.
 2. Inside it, open `Interface/AddOns/`, and create it if it doesn't exist.
@@ -38,115 +46,113 @@ git clone https://github.com/Blaeste/MiniMeter.git
 ## 3. First launch
 
 1. Start the game. On the character screen, click **AddOns** (bottom left).
-   - [ ] MiniMeter is listed.
-   - If it is marked out of date, tick **Load out of date AddOns**. That's expected: the interface number is a placeholder.
+   - [ ] MiniMeter is listed and enabled. If you clicked **Disable** in the blocking message of the first session, enable it again.
+   - [ ] MiniMeter is not marked out of date. If it is, tick **Load out of date AddOns** for now: the interface number is wrong, step 3 fixes it.
 2. Enter the world. In the chat, turn on Lua error popups (keep them on for the whole session):
    ```
    /console scriptErrors 1
    ```
+   - [ ] No "blocked from an action only available to the Blizzard UI" message.
    - [ ] The message `MiniMeter loaded. Hello <your name>!` shows up, with `MiniMeter` in green.
-   - [ ] The window shows up at the center of the screen, with the title `MiniMeter`.
+   - [ ] No message `MiniMeter: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
+   - [ ] The window shows up at the center of the screen, with the title `MiniMeter - Damage`.
 3. Get the real interface number:
    ```
    /run print((select(4, GetBuildInfo())))
    ```
-   Write it in the results table. Put it in `MiniMeter/MiniMeter.toc`, in place of `11507`, then restart the game: the game reads the `.toc` only at startup. The addon must no longer be marked out of date.
+   Write it in the results table. The `.toc` says `16001`, the number ForeverMeter uses. If the game gives another number, put it in `MiniMeter/MiniMeter.toc` in place of `16001`, then restart the game: the game reads the `.toc` only at startup.
 
-When a Lua error pops up, copy its first lines exactly (file, line number, message) into the results table, or take a screenshot.
+When a Lua error pops up, copy its first lines exactly (file, line number, message) into the results table, or take a screenshot. An error `unknown event` on `RegisterEvent` means one of the three `DAMAGE_METER_*` event names doesn't exist on WoW Forever: note which one.
 
-## 4. Combat log and damage
+### If the game's meter is unavailable
+
+MiniMeter reads the game's meter, so the game must allow it. Look in the game options for its damage meter and turn it on. It is probably the setting `damageMeterEnabled`, but it has not been checked whether it must be on. Then `/reload`, and write down what you changed.
+
+## 4. Damage in combat
 
 Find a training dummy, or easy mobs if there is no dummy.
 
 1. Hit the target with melee attacks and spells for about 20 seconds.
-   - [ ] During the fight, the title becomes `MiniMeter - Combat #1 (<seconds> s)` and goes up.
-   - [ ] A bar shows `1. <your name>` on the left and `<damage> (<DPS>)` on the right.
-   - [ ] When you leave combat, the chat shows `Combat #1 ended: <seconds> s`.
-2. **If the window stays empty during the fight**, check that addons can read the combat log on Forever. Paste this line, hit the target, and type `/reload` to stop it:
+   - [ ] During the fight, a bar shows `1. <your name>` on the left and `<damage> (<DPS>)` on the right, and the numbers go up.
+   - [ ] The bar has the color of your class.
+2. **If the window stays empty during the fight**, check what the game's meter holds. Out of combat, after the fight, paste:
    ```
-   /run local f=CreateFrame("Frame") f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") f:SetScript("OnEvent",function() print(CombatLogGetCurrentEventInfo()) end)
+   /run local s=C_DamageMeter.GetCombatSessionFromType(1,0) for i,c in ipairs(s.combatSources) do print(i,c.name,c.totalAmount,c.amountPerSecond) end
    ```
-   - Lines with `SWING_DAMAGE`, `SPELL_DAMAGE`… scroll in the chat: the combat log works, and the bug is in MiniMeter. Note any error.
-   - Nothing, or an error: the combat log is closed to addons on Forever. Copy the error: it changes the whole plan.
-3. **Does the combat log give spell IDs?** On some Classic versions, `spellId` is always `0`. The answer decides how the per-spell breakdown will store spells, by ID or by name. Paste this line, cast 2 or 3 different spells on the target, then `/reload`:
-   ```
-   /run local f=CreateFrame("Frame") f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") f:SetScript("OnEvent",function() local _,e,_,s,_,_,_,_,_,_,_,id,n=CombatLogGetCurrentEventInfo() if e=="SPELL_DAMAGE" and s==UnitGUID("player") then print(e,id,n) end end)
-   ```
-   Each line reads `SPELL_DAMAGE <spellId> <spell name>`. Write down whether the IDs are real numbers or `0`.
+   - One line per player, with numbers: the game's meter works, and the bug is in MiniMeter. Note any error.
+   - Nothing: try again with `GetCombatSessionFromType(0,0)` (everything since the last reset) instead of `(1,0)`. Write down which one gives lines.
+   - An error: copy it.
+3. **After the fight**, watch the window for about 30 seconds without fighting:
+   - Do the numbers stay frozen?
+   - Does the DPS keep going down? ForeverMeter notes that the game keeps counting the duration of the current fight after it ends.
+4. Start a new fight.
+   - [ ] The window starts again from zero.
 
 ## 5. The window
 
 - [ ] The dark background covers the title and the bars.
 - [ ] The bars are stacked one under the other, inside the window.
 - [ ] Names and numbers fit in their bar and don't overlap.
+- [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
 - [ ] Left-click and drag moves the window, and it stops when you release the button.
-- [ ] After the fight, the window still shows the last combat.
-- [ ] After `/reload`, the window is back at the center. That's expected in v0.5: saving its position is lesson 7.
+- [ ] After `/reload`, the window is back at the center. That's expected in v0.6: saving its position comes with the next lesson.
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
-## 6. Precision: compare with Details!
+## 6. Precision: compare with the game's meter
 
-If Details! is installed, keep both addons on, and do one fight of about 30 seconds on a single target. Then compare:
+MiniMeter shows the game's numbers, so they should be exactly the same as the game's own meter window, if the game has one (look in the options). If ForeverMeter is installed, it reads the same meter and can be compared too.
 
-- your total damage: MiniMeter versus Details!;
-- your DPS, and the duration of the fight.
-
-Write both numbers in the results table. A gap can come from what each meter counts: overkill, damage absorbed by shields, pets, or how the fight duration is defined. MiniMeter counts the time from the first hit to the last one. Note the size of the gap: it tells where to look.
+Do one fight of about 30 seconds on a single target. Then compare your total damage and your DPS: MiniMeter versus the game's meter, or ForeverMeter. Write both numbers in the results table. A gap means MiniMeter reads another fight or another kind of number than the other window: note which window shows what.
 
 ## 7. Memory
 
 Out of combat, after a few fights, paste:
 
 ```
-/run UpdateAddOnMemoryUsage() for _,a in ipairs({"MiniMeter","Details"}) do print(a, format("%.0f KB", GetAddOnMemoryUsage(a))) end
+/run UpdateAddOnMemoryUsage() for _,a in ipairs({"MiniMeter","ForeverMeter"}) do print(a, format("%.0f KB", GetAddOnMemoryUsage(a))) end
 ```
 
 Write both numbers down. Do it again after 5 more fights: MiniMeter should stay about the same. An addon that is not installed shows 0.
 
 ## 8. In a group (if you can)
 
-- [ ] The other group members get their own bar.
-- [ ] Players outside your group don't show up.
-- [ ] Pets show up as their own bar (for example "Wolf"). That's a known limitation: merging pets with their owner comes later.
-- [ ] Die while your group keeps fighting. In v0.5, the combat ends when **you** leave combat, and the rest of the fight starts a new combat. That's the bug lesson 6 fixes: note what you see.
-
-## If v0.6 is done
-
-Only if lesson 6 is typed and works in the simulator.
-
-- [ ] `/mm` hides the window, and `/mm` again shows it.
-- [ ] `/mm hide`, `/mm show`, and `/mm help` work. An unknown word, such as `/mm what`, prints the help.
-- [ ] `/mm reset` clears the window, back to the title `MiniMeter`.
-- [ ] In a group: die while the group keeps fighting. The combat must go on until nobody in the group is in combat anymore, then end within 1 or 2 seconds.
+- [ ] The other group members get their own bar, colored by their class.
+- [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
+- [ ] Players outside your group don't show up. Note it if they do.
+- Pets: do they show up as their own bar, with a gray bar? Note what you see.
+- Die while your group keeps fighting: does the window keep counting the fight? Note what you see.
 
 ## Results to bring back
 
 | Check | Result |
 |---|---|
 | Name of the Forever game folder | |
-| Interface number (`GetBuildInfo`) | |
-| MiniMeter loads without error | yes / no |
+| Interface number (`GetBuildInfo`) | 16001 / other: ___ |
+| MiniMeter loads without the blocking message | yes / no |
+| "Game's meter is unavailable" message | no / yes, reason: ___ |
 | Window shows the damage during a fight | yes / no |
-| Combat log open to addons (only if the window stayed empty) | yes / no / not needed |
-| Spell IDs in the combat log | real numbers / always `0` |
+| Game's meter holds data (only if the window stayed empty) | `(1,0)` / `(0,0)` / no / not needed |
+| After the fight: numbers frozen, or DPS going down | |
+| New fight starts from zero | yes / no |
+| Bar colors match the classes | yes / no |
+| Bars sorted, highest first | yes / no / not tested |
 | Window layout correct (background, bars, texts) | yes / no: what is wrong |
 | Dragging works | yes / no |
-| Total damage, MiniMeter versus Details! | ___ / ___ |
-| DPS, MiniMeter versus Details! | ___ / ___ |
-| Fight duration, MiniMeter versus Details! | ___ s / ___ s |
-| Memory after a few fights, MiniMeter / Details! | ___ KB / ___ KB |
+| Total damage, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
+| DPS, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
+| Memory after a few fights, MiniMeter / ForeverMeter | ___ KB / ___ KB |
 | Memory after 5 more fights, MiniMeter | ___ KB |
-| Group test done | yes / no, and what you saw |
+| Group test done | yes / no, and what you saw (pets, outsiders, death) |
 | Lua errors (exact text) | |
 
 ## After the session
 
-Commit the interface number fix in the `.toc` from that machine:
+If you changed the interface number in the `.toc`, commit it from that machine:
 
 ```sh
 git add MiniMeter/MiniMeter.toc
-git commit -m "fix(toc): set the WoW Forever interface number"
+git commit -m 'fix(toc): set the WoW Forever interface number'
 git push
 ```
 
