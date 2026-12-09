@@ -74,6 +74,7 @@ local IGNORED = {
     "SetSize", "SetPoint", "SetAllPoints", "SetClampedToScreen",
     "SetMovable", "EnableMouse", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
     "SetColorTexture", "SetStatusBarTexture", "SetStatusBarColor",
+    "SetJustifyH", "SetWordWrap", "SetNormalFontObject", "SetHighlightFontObject",
 }
 for i = 1, #IGNORED do
     Widget[IGNORED[i]] = noop
@@ -100,8 +101,21 @@ function Widget:RegisterEvent(event)
     table.insert(listeners[event], self)
 end
 
+-- Script names WoW knows: any other name is an error, like in game
+local SCRIPTS = {
+    OnEvent = true, OnUpdate = true, OnClick = true, OnEnter = true, OnLeave = true,
+    OnDragStart = true, OnDragStop = true, OnMouseDown = true, OnMouseUp = true,
+    OnShow = true, OnHide = true,
+}
+
+function Widget:SetScript(name, fn)
+    if not SCRIPTS[name] then
+        error("unknown script '" .. tostring(name) .. "' (WoW script names look like OnClick)", 2)
+    end
+    self.scripts[name] = fn
+end
+
 -- Widgets accept secrets: they reveal them to display them
-function Widget:SetScript(name, fn) self.scripts[name] = fn end
 function Widget:SetText(text) self.text = Reveal(text) end
 function Widget:SetFormattedText(fmt, ...) self.text = string.format(fmt, RevealAll(...)) end
 function Widget:SetMinMaxValues(min, max) self.min, self.max = Reveal(min), Reveal(max) end
@@ -148,11 +162,18 @@ end
 
 ----------------------------------------------------------------
 -- Fake game meter (C_DamageMeter): the game adds up the damage itself
+-- and keeps the finished fights, each with its own sessionID
 ----------------------------------------------------------------
 local inCombat = false   -- in combat, the meter's numbers and names are secret
-local fight = {}         -- the current fight: { name, class, total }, highest first
-local duration = 0       -- seconds since the fight started
-local reads = 0          -- how many times the addon read the meter
+local current            -- the fight in progress, or the last one: { name, actors, duration }
+local past = {}          -- the finished fights the game keeps, oldest first (+ id)
+local nextID = 1         -- sessionID of the next finished fight
+local reads = 0          -- how many times the addon read a fight
+
+local function NewFight(name)
+    return { name = name, actors = {}, duration = 0 }   -- actors: { name, class, total }, highest first
+end
+current = NewFight("Current")
 
 C_DamageMeter = {}
 
@@ -166,25 +187,50 @@ local function HideInCombat(value)
     return value
 end
 
--- Builds a new session table at each call, like the game
-function C_DamageMeter.GetCombatSessionFromType(sessionType, meterType)
+-- Builds a new session table from a fight at each call, like the game
+local function BuildSession(fight)
     reads = reads + 1
     local sources = {}
-    for i = 1, #fight do
-        local actor = fight[i]
+    for i = 1, #fight.actors do
+        local actor = fight.actors[i]
         sources[i] = {
             name = HideInCombat(actor.name),
             classFilename = actor.class,
             totalAmount = HideInCombat(actor.total),
-            amountPerSecond = HideInCombat(duration > 0 and actor.total / duration or 0),
+            amountPerSecond = HideInCombat(fight.duration > 0 and actor.total / fight.duration or 0),
             isLocalPlayer = actor.name == UnitName("player"),
         }
     end
     return {
         combatSources = sources,
-        maxAmount = HideInCombat(fight[1] and fight[1].total or 0),
-        durationSeconds = HideInCombat(duration),
+        maxAmount = HideInCombat(fight.actors[1] and fight.actors[1].total or 0),
+        durationSeconds = HideInCombat(fight.duration),
     }
+end
+
+function C_DamageMeter.GetCombatSessionFromType(sessionType, meterType)
+    return BuildSession(current)
+end
+
+function C_DamageMeter.GetCombatSessionFromID(sessionID, meterType)
+    for i = 1, #past do
+        if past[i].id == sessionID then return BuildSession(past[i]) end
+    end
+end
+
+-- The finished fights: their sessionID is never secret, their name is in combat
+function C_DamageMeter.GetAvailableCombatSessions()
+    local list = {}
+    for i = 1, #past do
+        list[i] = { sessionID = past[i].id, name = HideInCombat(past[i].name), durationSeconds = past[i].duration }
+    end
+    return list
+end
+
+function C_DamageMeter.ResetAllCombatSessions()
+    current = NewFight("Current")
+    past = {}
+    FireEvent("DAMAGE_METER_RESET")
 end
 
 -- Comparison for table.sort: highest total first
@@ -194,17 +240,35 @@ end
 
 -- One hit counted by the game's meter: it updates the fight and fires its event
 local function Damage(name, class, amount)
+    local actors = current.actors
     local actor
-    for i = 1, #fight do
-        if fight[i].name == name then actor = fight[i] end
+    for i = 1, #actors do
+        if actors[i].name == name then actor = actors[i] end
     end
     if not actor then
         actor = { name = name, class = class, total = 0 }
-        fight[#fight + 1] = actor
+        actors[#actors + 1] = actor
     end
     actor.total = actor.total + amount
-    table.sort(fight, ByTotal)
+    table.sort(actors, ByTotal)
     FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 1)
+end
+
+-- A new fight starts: the current session starts again from zero
+local function StartFight(name)
+    current = NewFight(name)
+    inCombat = true
+    FireEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+end
+
+-- The fight ends: the game keeps it in its list, and still shows it as the current one
+local function EndFight(duration)
+    current.duration = duration
+    current.id = nextID
+    nextID = nextID + 1
+    past[#past + 1] = current
+    inCombat = false
+    FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, current.id)
 end
 
 ----------------------------------------------------------------
@@ -236,29 +300,81 @@ local function DumpWindow()
     end
 end
 
+-- Compares what the scenario got with what it expects, and counts the failures
+local failures = 0
+local function Check(what, got, expected)
+    if got ~= expected then
+        failures = failures + 1
+        print(string.format("  FAIL %s: got %s, expected %s", what, tostring(got), tostring(expected)))
+    end
+end
+
+-- Checks the title of the window and the name on its first bar (nil = no bar shown)
+local function CheckWindow(title, firstBar)
+    local window = MiniMeterWindow
+    Check("title", window.title.text, title)
+    local bar = window.bars[1]
+    Check("first bar", bar and bar.shown and bar.left.text or nil, firstBar)
+end
+
+-- Clicks a button of the window, then lets the window refresh
+local function Click(name)
+    local button = MiniMeterWindow[name]
+    assert(button, "the window has no " .. name)
+    button.scripts.OnClick(button, "LeftButton", false)
+    TickTimers()
+end
+
 FireEvent("PLAYER_LOGIN")
 
--- Combat: the window only gets secret values, and must still show them
-inCombat = true
-duration = 2
+-- Fight 1, then fight 2: in combat, the window only gets secret values
+StartFight("Training Dummy")
 Damage("Tester", "MAGE", 1000)
 Damage("Friend", "WARRIOR", 500)
-TickTimers()
-DumpWindow()
+EndFight(5)
 
-duration = 10
-Damage("Friend", "WARRIOR", 1400)   -- Friend goes first
+StartFight("Hogger")
+Damage("Tester", "MAGE", 800)
+Damage("Friend", "WARRIOR", 2000)
+current.duration = 4   -- 4 seconds into the fight
 TickTimers()
 DumpWindow()
-inCombat = false
+CheckWindow("Current fight", "1. Friend")
+EndFight(10)
 
 -- Nothing changed in the game's meter: the window must not read it again
 TickTimers()
+local before = reads
 TickTimers()
-print(reads .. " reads of the game's meter (expected: 2)")
+TickTimers()
+print(reads - before .. " reads while nothing changed (expected: 0)")
+Check("reads while nothing changed", reads - before, 0)
 
--- The meter is reset: the window empties
-fight = {}
-FireEvent("DAMAGE_METER_RESET")
+print("-- < < < : back to the oldest fight, the third click does nothing")
+Click("prevButton")
+Click("prevButton")
+Click("prevButton")
+DumpWindow()
+CheckWindow("Training Dummy (1/2)", "1. Tester")
+
+print("-- > > : back to the current fight")
+Click("nextButton")
+Click("nextButton")
+DumpWindow()
+CheckWindow("Current fight", "1. Friend")
+
+print("-- fight 3 starts while fight 1 is shown: the window stays on fight 1")
+Click("prevButton")
+Click("prevButton")
+StartFight("Ragnaros")
+Damage("Tester", "MAGE", 300)
 TickTimers()
 DumpWindow()
+CheckWindow("Training Dummy (1/2)", "1. Tester")
+
+print("-- Reset: everything is emptied, back to the current fight")
+Click("resetButton")
+DumpWindow()
+CheckWindow("Current fight", nil)
+
+print(failures == 0 and "All checks passed" or failures .. " check(s) failed")
