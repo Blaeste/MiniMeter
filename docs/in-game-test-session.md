@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.9**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.10**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -161,7 +161,33 @@ If it went up by exactly the damage of that fight, the overall total keeps every
    - [ ] In the Forever game folder, the file `WTF/Account/<your account>/SavedVariables/MiniMeter.lua` exists and holds `MiniMeterDB`, with `mode = "healing"`.
    - Type `/mm damage` to go back to damage for the rest of the session.
 
-## 7. The window
+## 7. Spells of a player
+
+1. Out of combat, after a fight on the dummy, right-click your bar.
+   - [ ] The title becomes `<your name>: Current`, with one bar per spell in your class color: the spell's name on the left, its damage on the right.
+   - [ ] The spells are sorted, highest first. Note it if they are not.
+   - [ ] Every spell has its name. Note the spells shown as `?`.
+2. Click `<`, then `>`, then type `/mm overall`.
+   - [ ] The window stays on your spells, in the fight chosen: `<your name>: Training Dummy (2/3)`, then `<your name>: Overall`.
+   - Type `/mm current`.
+3. If you healed yourself, type `/mm healing`, then `/mm damage`.
+   - [ ] The spells follow the mode: your healing spells, then your damage spells.
+4. Right-click anywhere in the window.
+   - [ ] The window goes back to the players, with the title `Damage: Current`.
+5. Right-click your bar again, then start a fight.
+   - [ ] When the fight starts, the window goes back to the players by itself.
+6. During the fight, right-click your bar.
+   - [ ] Nothing happens, and there is no Lua error. If your spells open, note it: the game doesn't hide the GUID in combat.
+7. Still during the fight, paste this line in the chat:
+   ```
+   /run for i,c in ipairs(C_DamageMeter.GetCombatSessionFromType(1,0).combatSources) do print(i, issecretvalue(c.sourceGUID), c.classFilename, c.specIconID) end
+   ```
+   It prints one line per player: the position, then `true` if the GUID is secret, `false` if it is readable, then the class and the spec icon. Write down the `true` or `false`. It decides how the planned graph can follow each player. An error is worth writing down too.
+8. In a group, if you can, out of combat: right-click another player's bar, then a pet's bar if there is one.
+   - [ ] The other player's spells show up, in their class color.
+   - Pet: write down what happens.
+
+## 8. The window
 
 - [ ] The dark background covers the title and the bars.
 - [ ] The bars are stacked one under the other, inside the window.
@@ -169,17 +195,18 @@ If it went up by exactly the damage of that fight, the overall total keeps every
 - [ ] A long title, like `Interrupts: <a past fight> (1/3)`, is cut with `...` before the `<` button, and doesn't run under the buttons.
 - [ ] The text of a button turns from yellow to white when the mouse is over it.
 - [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
-- [ ] Left-click and drag moves the window, and it stops when you release the button.
+- [ ] Left-click and drag moves the window, and it stops when you release the button. It works from a bar too.
+- [ ] A right-click doesn't move the window.
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
-## 8. Precision: compare with the game's meter
+## 9. Precision: compare with the game's meter
 
 MiniMeter shows the game's numbers, so they should be exactly the same as the game's own meter window, if the game has one (look in the options). If ForeverMeter is installed, it reads the same meter and can be compared too.
 
 Do one fight of about 30 seconds on a single target. Then compare your total damage and your DPS: MiniMeter versus the game's meter, or ForeverMeter. Write both numbers in the results table. A gap means MiniMeter reads another fight or another kind of number than the other window: note which window shows what.
 
-## 9. Memory
+## 10. Memory
 
 Out of combat, after a few fights, paste:
 
@@ -189,7 +216,7 @@ Out of combat, after a few fights, paste:
 
 Write both numbers down. Do it again after 5 more fights: MiniMeter should stay about the same. An addon that is not installed shows 0.
 
-## 10. In a group (if you can)
+## 11. In a group (if you can)
 
 - [ ] The other group members get their own bar, colored by their class.
 - [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
@@ -228,6 +255,13 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | Hidden window stays hidden after `/reload` | yes / no |
 | Position and mode kept after a full restart | yes / no |
 | `MiniMeter.lua` in `WTF/Account/<account>/SavedVariables/` | yes / no |
+| Spells shown with a right-click, out of combat | yes / no |
+| Spells sorted, highest first | yes / no |
+| Spells shown as `?` | none / which: ___ |
+| Window goes back to the players when a fight starts | yes / no |
+| Right-click on a bar in combat | nothing / spells open / error: ___ |
+| GUID secret in combat (`issecretvalue`) | `true` / `false` / error: ___ |
+| Another player's spells, a pet's spells | yes / no / not tested |
 | Bars sorted, highest first | yes / no / not tested |
 | Window layout correct (background, bars, texts, buttons) | yes / no: what is wrong |
 | Dragging works | yes / no |
