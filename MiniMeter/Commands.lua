@@ -36,6 +36,7 @@ function commands.help()
 	print("  /mm - show or hide the window")
 	print("  /mm show, hide, reset, help")
 	print("  /mm current, overall - the current fight, or everything since the last reset")
+	print("  Right-click a player's bar: their spells. Right-click again: back to the players")
 	local keys = {}
 	for i = 1, #ns.MODES do
 		keys[i] = ns.MODES[i].key

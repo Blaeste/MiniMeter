@@ -21,6 +21,9 @@ ns.mode = ns.MODES[1]
 ns.dirty = true			-- true = the game's meter changed since the window drew it
 ns.view = nil			-- the fight shown: a sessionID, nil = the current fight, ns.OVERALL = the total
 ns.OVERALL = "overall"	-- a string: it can't be mistaken for a sessionID, which is a number
+ns.sourceGUID = nil		-- the player whose spells are shown, nil = the players
+ns.sourceName = nil		-- their name, for the title
+ns.sourceClass = nil	-- their class, for the color of the bars
 
 
 ----------------------------------------------------------------
@@ -45,6 +48,13 @@ end
 -- Shows a fight: a sessionID, nil = the current fight, ns.OVERALL = the overall total
 function ns.SetView(view)
 	ns.view = view
+	ns.dirty = true
+end
+
+
+-- Shows the spells of a player (their GUID, name and class), or the players (nil)
+function ns.SetSource(guid, name, class)
+	ns.sourceGUID, ns.sourceName, ns.sourceClass = guid, name, class
 	ns.dirty = true
 end
 
@@ -97,9 +107,17 @@ end
 events.DAMAGE_METER_COMBAT_SESSION_UPDATED = MarkDirty
 events.DAMAGE_METER_CURRENT_SESSION_UPDATED = MarkDirty
 
--- The game's meter was emptied: the past fights are gone, back to the current one
+-- The game's meter was emptied: the past fights are gone, back to the players of the current one
 function events.DAMAGE_METER_RESET()
 	ns.SetView(nil)
+	ns.SetSource(nil)
+end
+
+
+-- A fight starts: back to the players, the bars to watch during a fight.
+-- (In combat, the game may hide the spells' IDs, and so their names.)
+function events.PLAYER_REGEN_DISABLED()
+	ns.SetSource(nil)
 end
 
 

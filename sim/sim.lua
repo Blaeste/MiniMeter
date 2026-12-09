@@ -46,6 +46,20 @@ function issecretvalue(value)
     return getmetatable(value) == Secret
 end
 
+-- The first line of the addon in the call stack, "file:line: ". A function that
+-- ends with "return F(...)" is no longer in the stack (tail call): then it's the
+-- line that called that function.
+local function AddonLine()
+    for level = 2, 30 do
+        local info = debug.getinfo(level, "Sl")
+        if not info then break end
+        if info.short_src:sub(1, #ADDON + 1) == ADDON .. "/" then
+            return info.short_src .. ":" .. info.currentline .. ": "
+        end
+    end
+    return ""
+end
+
 ----------------------------------------------------------------
 -- Fake WoW API (global on purpose: the addon looks it up in the globals)
 ----------------------------------------------------------------
@@ -60,6 +74,9 @@ RAID_CLASS_COLORS = {
     WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
     PRIEST  = { r = 1.00, g = 1.00, b = 1.00 },
 }
+
+-- A few spells, by spellID
+local SPELLS = { [133] = "Fireball", [116] = "Frostbolt", [6603] = "Auto Attack", [2061] = "Flash Heal", [2139] = "Counterspell" }
 
 -- Who listens to what: listeners["PLAYER_LOGIN"] = { frame1, frame2, ... }
 local listeners = {}
@@ -118,13 +135,18 @@ end
 
 -- Widgets accept secrets: they reveal them to display them
 function Widget:SetText(text) self.text = Reveal(text) end
-function Widget:SetFormattedText(fmt, ...) self.text = string.format(fmt, RevealAll(...)) end
+function Widget:SetFormattedText(fmt, ...)
+    local ok, text = pcall(string.format, fmt, RevealAll(...))
+    if not ok then error(AddonLine() .. "SetFormattedText: " .. text, 0) end
+    self.text = text
+end
 function Widget:SetMinMaxValues(min, max) self.min, self.max = Reveal(min), Reveal(max) end
 function Widget:SetValue(value) self.value = Reveal(value) end
 function Widget:Show() self.shown = true end
 function Widget:Hide() self.shown = false end
 function Widget:SetShown(shown) self.shown = shown and true or false end
 function Widget:IsShown() return self.shown end
+function Widget:IsMouseOver() return self.mouseOver == true end   -- set by the scenario
 
 -- Position: the widget remembers its last SetPoint, and GetPoint gives it back
 function Widget:SetPoint(...) self.point = { ... } end
@@ -191,25 +213,28 @@ end
 current = NewFight("Current")
 overall = NewFight("Overall")
 
--- The first line of the addon in the call stack, "file:line: ". A function that
--- ends with "return F(...)" is no longer in the stack (tail call): then it's the
--- line that called that function.
-local function AddonLine()
-    for level = 2, 30 do
-        local info = debug.getinfo(level, "Sl")
-        if not info then break end
-        if info.short_src:sub(1, #ADDON + 1) == ADDON .. "/" then
-            return info.short_src .. ":" .. info.currentline .. ": "
-        end
-    end
-    return ""
-end
-
 -- Like the game, an argument of the wrong type is an error
 local function CheckNumber(value, n, fname)
     if type(value) ~= "number" then
         error(AddonLine() .. string.format("bad argument #%d to '%s' (number expected, got %s)", n, fname, type(value)), 0)
     end
+end
+
+-- A secret passed to the game's functions: the simulator refuses it. In game, the
+-- documentation says these functions take secrets only from Blizzard's own code.
+local function CheckNotSecret(value, n, fname)
+    if issecretvalue(value) then
+        error(AddonLine() .. string.format("bad argument #%d to '%s' (secret value: test it with issecretvalue first)", n, fname), 0)
+    end
+end
+
+C_Spell = {}
+
+-- The name of a spell, nil for an unknown spellID
+function C_Spell.GetSpellName(spellID)
+    CheckNotSecret(spellID, 1, "GetSpellName")
+    CheckNumber(spellID, 1, "GetSpellName")
+    return SPELLS[spellID]
 end
 
 C_DamageMeter = {}
@@ -232,6 +257,7 @@ local function BuildSession(fight, meterType)
     for i = 1, #actors do
         local actor = actors[i]
         sources[i] = {
+            sourceGUID = HideInCombat(actor.guid),
             name = HideInCombat(actor.name),
             classFilename = actor.class,
             totalAmount = HideInCombat(actor.total),
@@ -262,6 +288,48 @@ function C_DamageMeter.GetCombatSessionFromID(sessionID, meterType)
     end
 end
 
+-- Builds the spells of one player of a fight, like the game: a new table at each call
+local function BuildSessionSource(fight, meterType, guid)
+    reads = reads + 1
+    local actor
+    for _, a in ipairs(fight.byType[meterType] or {}) do
+        if a.guid == guid then actor = a end
+    end
+    local spells = {}
+    local list = actor and actor.spells or {}
+    for i = 1, #list do
+        local spell = list[i]
+        spells[i] = {
+            spellID = HideInCombat(spell.spellID),
+            totalAmount = HideInCombat(spell.total),
+            amountPerSecond = HideInCombat(fight.duration > 0 and spell.total / fight.duration or 0),
+        }
+    end
+    return {
+        combatSpells = spells,
+        maxAmount = HideInCombat(list[1] and list[1].total or 0),
+        totalAmount = HideInCombat(actor and actor.total or 0),
+    }
+end
+
+function C_DamageMeter.GetCombatSessionSourceFromType(sessionType, meterType, guid)
+    CheckNumber(sessionType, 1, "GetCombatSessionSourceFromType")
+    CheckNumber(meterType, 2, "GetCombatSessionSourceFromType")
+    CheckNotSecret(guid, 3, "GetCombatSessionSourceFromType")
+    if sessionType == SESSION_OVERALL then return BuildSessionSource(overall, meterType, guid) end
+    if sessionType == SESSION_CURRENT then return BuildSessionSource(current, meterType, guid) end
+    error("session type " .. sessionType .. " is not simulated (0 = Overall, 1 = Current)", 2)
+end
+
+function C_DamageMeter.GetCombatSessionSourceFromID(sessionID, meterType, guid)
+    CheckNumber(sessionID, 1, "GetCombatSessionSourceFromID")
+    CheckNumber(meterType, 2, "GetCombatSessionSourceFromID")
+    CheckNotSecret(guid, 3, "GetCombatSessionSourceFromID")
+    for i = 1, #past do
+        if past[i].id == sessionID then return BuildSessionSource(past[i], meterType, guid) end
+    end
+end
+
 -- The finished fights: their sessionID is never secret, their name is in combat
 function C_DamageMeter.GetAvailableCombatSessions()
     local list = {}
@@ -283,8 +351,9 @@ local function ByTotal(a, b)
     return a.total > b.total
 end
 
--- Adds an amount to a player of a fight, and keeps the players sorted
-local function AddTo(fight, meterType, name, class, amount)
+-- Adds an amount to a player of a fight and to one of their spells, and keeps
+-- the players and the spells sorted
+local function AddTo(fight, meterType, name, class, amount, spellID)
     local actors = fight.byType[meterType]
     if not actors then
         actors = {}
@@ -295,29 +364,42 @@ local function AddTo(fight, meterType, name, class, amount)
         if actors[i].name == name then actor = actors[i] end
     end
     if not actor then
-        actor = { name = name, class = class, total = 0 }
+        actor = { name = name, class = class, total = 0, guid = "Player-1-" .. name, spells = {} }
         actors[#actors + 1] = actor
     end
     actor.total = actor.total + amount
     table.sort(actors, ByTotal)
+
+    local spell
+    for i = 1, #actor.spells do
+        if actor.spells[i].spellID == spellID then spell = actor.spells[i] end
+    end
+    if not spell then
+        spell = { spellID = spellID, total = 0 }
+        actor.spells[#actor.spells + 1] = spell
+    end
+    spell.total = spell.total + amount
+    table.sort(actor.spells, ByTotal)
 end
 
 -- One amount counted by the game's meter: it updates the fight and the
 -- overall total, and fires its event
-local function Count(meterType, name, class, amount)
-    AddTo(current, meterType, name, class, amount)
-    AddTo(overall, meterType, name, class, amount)
+local function Count(meterType, name, class, amount, spellID)
+    AddTo(current, meterType, name, class, amount, spellID)
+    AddTo(overall, meterType, name, class, amount, spellID)
     FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", meterType, 1)
 end
 
-local function Damage(name, class, amount)    Count(0, name, class, amount) end
-local function Heal(name, class, amount)      Count(2, name, class, amount) end
-local function Interrupt(name, class)         Count(5, name, class, 1) end
+-- Without a spellID: an auto attack, a Flash Heal, a Counterspell
+local function Damage(name, class, amount, spellID)  Count(0, name, class, amount, spellID or 6603) end
+local function Heal(name, class, amount, spellID)    Count(2, name, class, amount, spellID or 2061) end
+local function Interrupt(name, class)                Count(5, name, class, 1, 2139) end
 
 -- A new fight starts: the current session starts again from zero
 local function StartFight(name)
     current = NewFight(name)
     inCombat = true
+    FireEvent("PLAYER_REGEN_DISABLED")   -- the player enters combat
     FireEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
 end
 
@@ -329,6 +411,7 @@ local function EndFight(duration)
     nextID = nextID + 1
     past[#past + 1] = current
     inCombat = false
+    FireEvent("PLAYER_REGEN_ENABLED")    -- the player leaves combat
     FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, current.id)
 end
 
@@ -459,6 +542,20 @@ local function Wheel(delta)
     TickTimers()
 end
 
+-- Right-clicks the window with the mouse over bar i (nil = not over a bar),
+-- then lets the window refresh
+local function RightClick(i)
+    print(i and ("-- right-click on bar " .. i) or "-- right-click")
+    local window = MiniMeterWindow
+    local handler = window.scripts.OnMouseUp
+    assert(handler, "the window has no OnMouseUp script")
+    local bar = i and window.bars[i]
+    if bar then bar.mouseOver = true end
+    handler(window, "RightButton")
+    if bar then bar.mouseOver = false end
+    TickTimers()
+end
+
 -- Types a slash command like "/mm healing", then lets the window refresh.
 -- The game finds the command in the SLASH_NAME1, SLASH_NAME2... globals,
 -- and calls SlashCmdList.NAME with the rest of the line.
@@ -484,12 +581,14 @@ Check("first session: shown saved", MiniMeterDB.shown, true)
 
 -- Fight 1, then fight 2: in combat, the window only gets secret values
 StartFight("Training Dummy")
-Damage("Tester", "MAGE", 1000)
+Damage("Tester", "MAGE", 600, 133)   -- Fireball
+Damage("Tester", "MAGE", 400, 116)   -- Frostbolt
 Damage("Friend", "WARRIOR", 500)
 EndFight(5)
 
 StartFight("Hogger")
-Damage("Tester", "MAGE", 800)
+Damage("Tester", "MAGE", 500, 133)
+Damage("Tester", "MAGE", 300, 116)
 Damage("Friend", "WARRIOR", 2000)
 Heal("Healer", "PRIEST", 1200)
 Interrupt("Tester", "MAGE")
@@ -538,6 +637,22 @@ Slash("/mm overall")
 CheckWindow("Damage: Overall", "1. Friend")
 Slash("/mm current")
 
+print("-- spells: right-click on Tester's bar, the second one")
+RightClick(2)
+DumpWindow()
+CheckWindow("Tester: Current", "1. Fireball", "500 (50.0)")
+Click("prevButton")   -- the same player, in the fights before
+Click("prevButton")
+DumpWindow()
+CheckWindow("Tester: Training Dummy (1/2)", "1. Fireball", "600 (120.0)")
+Slash("/mm overall")
+CheckWindow("Tester: Overall", "1. Fireball", "1100 (73.3)")
+RightClick()          -- anywhere: back to the players
+CheckWindow("Damage: Overall", "1. Friend")
+RightClick()          -- not on a bar: nothing happens
+CheckWindow("Damage: Overall", "1. Friend")
+Slash("/mm current")
+
 print("-- modes: healing, then interrupts (no amount per second)")
 Slash("/mm healing")
 DumpWindow()
@@ -550,19 +665,26 @@ CheckWindow("Interrupts: Current", "1. Friend")
 Slash("/mm DAMAGE")   -- capitals work too
 CheckWindow("Damage: Current", "1. Friend")
 
-print("-- fight 3 starts while fight 1 is shown: the window stays on fight 1")
+print("-- fight 3 starts while Tester's spells in fight 1 are shown:")
+print("-- back to the players, and the window stays on fight 1")
 Click("prevButton")
 Click("prevButton")
+RightClick(1)
+CheckWindow("Tester: Training Dummy (1/2)", "1. Fireball")
 StartFight("Ragnaros")
-Damage("Tester", "MAGE", 300)
+Damage("Tester", "MAGE", 300, 133)
 TickTimers()
 DumpWindow()
+CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
+
+print("-- right-click in combat: the game hides who it is, nothing happens")
+RightClick(1)
 CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
 
 print("-- /mm overall during fight 3: the total adds it live")
 Slash("/mm overall")
 CheckWindow("Damage: Overall", "1. Friend")   -- Friend 2500, Tester 2100
-Damage("Tester", "MAGE", 500)
+Damage("Tester", "MAGE", 500, 133)
 TickTimers()
 DumpWindow()
 CheckWindow("Damage: Overall", "1. Tester", "2600 (173.3)")

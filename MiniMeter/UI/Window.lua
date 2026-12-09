@@ -6,6 +6,10 @@ local min = math.min
 local GetCombatSessionFromType = C_DamageMeter.GetCombatSessionFromType
 local GetCombatSessionFromID = C_DamageMeter.GetCombatSessionFromID
 local GetAvailableCombatSessions = C_DamageMeter.GetAvailableCombatSessions
+local GetCombatSessionSourceFromType = C_DamageMeter.GetCombatSessionSourceFromType
+local GetCombatSessionSourceFromID = C_DamageMeter.GetCombatSessionSourceFromID
+local GetSpellName = C_Spell.GetSpellName
+local issecretvalue = issecretvalue
 local CLASS_COLORS = RAID_CLASS_COLORS
 
 
@@ -85,24 +89,44 @@ local function ViewPosition(list)
 end
 
 
--- Reads the fight to show and writes its name in the title: the overall total,
--- the past fight ns.view if the game still keeps it, else the current fight
-local function ReadSession()
+-- Finds the fight to show, and writes it in the title after head (the mode, or a player).
+-- Returns how the game's meter finds that fight: true and its sessionID for a past
+-- fight, false and a session type for the current fight or the overall total.
+local function FindFight(head)
 	if ns.view == ns.OVERALL then
-		title:SetFormattedText("%s: Overall", ns.mode.label)
-		return GetCombatSessionFromType(ns.SESSION_OVERALL, ns.mode.type)
+		title:SetFormattedText("%s: Overall", head)
+		return false, ns.SESSION_OVERALL
 	end
 	if ns.view then
 		local list = GetAvailableCombatSessions()
 		local pos = ViewPosition(list)
 		if pos then
-			title:SetFormattedText("%s: %s (%d/%d)", ns.mode.label, list[pos].name, pos, #list)
-			return GetCombatSessionFromID(ns.view, ns.mode.type)
+			title:SetFormattedText("%s: %s (%d/%d)", head, list[pos].name, pos, #list)
+			return true, ns.view
 		end
 		ns.view = nil	-- the game no longer keeps that fight
 	end
-	title:SetFormattedText("%s: Current", ns.mode.label)
-	return GetCombatSessionFromType(ns.SESSION_CURRENT, ns.mode.type)
+	title:SetFormattedText("%s: Current", head)
+	return false, ns.SESSION_CURRENT
+end
+
+
+-- Reads what the window shows: the players of the fight, or the spells of the
+-- player ns.sourceGUID. Returns that list, highest first, and the highest amount.
+local function ReadEntries()
+	if ns.sourceGUID then
+		local byID, fight = FindFight(ns.sourceName)
+		local Read = GetCombatSessionSourceFromType
+		if byID then Read = GetCombatSessionSourceFromID end
+		local data = Read(fight, ns.mode.type, ns.sourceGUID)
+		if data then return data.combatSpells, data.maxAmount end
+	else
+		local byID, fight = FindFight(ns.mode.label)
+		local Read = GetCombatSessionFromType
+		if byID then Read = GetCombatSessionFromID end
+		local data = Read(fight, ns.mode.type)
+		if data then return data.combatSources, data.maxAmount end
+	end
 end
 
 
@@ -114,29 +138,45 @@ local function Refresh()
 	if not window:IsShown() then return end	-- hidden: redraw when it's shown again
 	ns.dirty = false
 
-	local session = ReadSession()
-	if not session then return end
+	local entries, maxAmount = ReadEntries()
+	if not entries then return end
 
-	-- The sources come sorted by the game, highest first.
+	-- The players, or the spells, come sorted by the game, highest first.
 	-- In combat, the amounts and names are secret: we pass them to the
 	-- widgets as they are, without any calculation or comparison.
-	local sources = session.combatSources
-	local shown = min(#sources, MAX_BARS)
+	local shown = min(#entries, MAX_BARS)
 
 	for i = 1, shown do
-		local source = sources[i]
+		local entry = entries[i]
 		local bar = GetBar(i)
-		bar:SetMinMaxValues(0, session.maxAmount or 0)	-- the highest fills the bar
-		bar:SetValue(source.totalAmount)
-		bar.left:SetFormattedText("%d. %s", i, source.name)
+		bar:SetMinMaxValues(0, maxAmount or 0)	-- the highest fills the bar
+		bar:SetValue(entry.totalAmount)
 		if ns.mode.perSecond then
-			bar.right:SetFormattedText("%d (%.1f)", source.totalAmount, source.amountPerSecond)
+			bar.right:SetFormattedText("%d (%.1f)", entry.totalAmount, entry.amountPerSecond)
 		else
-			bar.right:SetFormattedText("%d", source.totalAmount)
+			bar.right:SetFormattedText("%d", entry.totalAmount)
+		end
+
+		local class
+		if ns.sourceGUID then
+			-- A spell: its name comes from its ID, unless the game hides the ID
+			if issecretvalue(entry.spellID) then
+				bar.left:SetFormattedText("%d. ?", i)
+			else
+				bar.left:SetFormattedText("%d. %s", i, GetSpellName(entry.spellID) or "?")
+			end
+			class = ns.sourceClass
+		else
+			-- A player: the bar remembers who it is, for a right-click
+			bar.left:SetFormattedText("%d. %s", i, entry.name)
+			bar.sourceGUID = entry.sourceGUID
+			bar.sourceName = entry.name
+			bar.sourceClass = entry.classFilename
+			class = entry.classFilename
 		end
 
 		-- The class is never secret: color the bar with it
-		local color = CLASS_COLORS[source.classFilename]
+		local color = CLASS_COLORS[class]
 		if color then
 			bar:SetStatusBarColor(color.r, color.g, color.b)
 		else
@@ -213,6 +253,28 @@ end)
 
 -- The title stops before the arrows: a long name is cut
 title:SetPoint("RIGHT", prevButton, "LEFT", -4, 0)
+
+
+----------------------------------------------------------------
+-- Right-click: the spells of a player
+----------------------------------------------------------------
+
+-- On a player's bar, shows their spells. In the spells, back to the players.
+window:SetScript("OnMouseUp", function(self, button)
+	if button ~= "RightButton" then return end
+	if ns.sourceGUID then
+		ns.SetSource(nil)
+		return
+	end
+	for i = 1, #bars do
+		local bar = bars[i]
+		-- In combat, the game hides who it is (a secret GUID): the spells wait for the end of the fight
+		if bar:IsShown() and bar:IsMouseOver() and bar.sourceGUID and not issecretvalue(bar.sourceGUID) then
+			ns.SetSource(bar.sourceGUID, bar.sourceName, bar.sourceClass)
+			return
+		end
+	end
+end)
 
 
 ----------------------------------------------------------------
