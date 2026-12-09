@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.6**: the window shows the damage done in the current fight, read from the game's own meter (`C_DamageMeter`). The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.7**: the window shows the damage done in a fight, read from the game's own meter (`C_DamageMeter`). The buttons `<` and `>` of its title bar browse the past fights, and `Reset` empties the meter. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -55,7 +55,7 @@ Skip this step if the link from the first session is still there.
    - [ ] No "blocked from an action only available to the Blizzard UI" message.
    - [ ] The message `MiniMeter loaded. Hello <your name>!` shows up, with `MiniMeter` in green.
    - [ ] No message `MiniMeter: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
-   - [ ] The window shows up at the center of the screen, with the title `MiniMeter - Damage`.
+   - [ ] The window shows up at the center of the screen, with the title `Current fight`, and the buttons `<`, `>` and `Reset` at the top right.
 3. Get the real interface number:
    ```
    /run print((select(4, GetBuildInfo())))
@@ -88,24 +88,50 @@ Find a training dummy, or easy mobs if there is no dummy.
 4. Start a new fight.
    - [ ] The window starts again from zero.
 
-## 5. The window
+## 5. Past fights and reset
+
+1. Do 3 short fights on the dummy. Between two fights, wait until you are out of combat.
+2. Click `<` once.
+   - Write down the title. It should be the name of a fight and its position, like `Training Dummy (3/3)`. What is the name: the target, or something else?
+   - Is it the fight you just finished? If it is exactly the same as `Current fight`, the game also lists the current fight: note it.
+3. Click `<` again, until the title stops changing.
+   - [ ] Each click goes to an **older** fight, down to `(1/<count>)`. If `<` goes to newer fights instead, the game lists its fights from the newest: note it, it's a one-line fix.
+   - [ ] At the end, more clicks change nothing.
+4. Click `>` until the title is `Current fight` again.
+   - [ ] More clicks on `>` change nothing.
+5. Go back to a past fight with `<`, then start a new fight.
+   - [ ] The window stays on the past fight during the new one.
+   - [ ] Clicking `>` up to `Current fight` shows the new fight, live.
+6. Type `/reload`, then click `<`.
+   - Are the past fights still there? Write it down.
+7. Out of combat, click `Reset`.
+   - [ ] The bars disappear, and the title is `Current fight`.
+   - [ ] `<` changes nothing: there is no past fight left.
+8. During a fight, click `Reset`.
+   - Does it empty the window? Is there a blocking message or a Lua error? Write down what happens.
+
+After many fights, note the count shown in the title with `<`: it is the number of fights the game keeps.
+
+## 6. The window
 
 - [ ] The dark background covers the title and the bars.
 - [ ] The bars are stacked one under the other, inside the window.
 - [ ] Names and numbers fit in their bar and don't overlap.
+- [ ] A long title is cut with `...` before the `<` button, and doesn't run under the buttons.
+- [ ] The text of a button turns from yellow to white when the mouse is over it.
 - [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
 - [ ] Left-click and drag moves the window, and it stops when you release the button.
-- [ ] After `/reload`, the window is back at the center. That's expected in v0.6: saving its position comes with the next lesson.
+- [ ] After `/reload`, the window is back at the center, on `Current fight`. That's expected in v0.7: saving its position comes with the next lesson.
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
-## 6. Precision: compare with the game's meter
+## 7. Precision: compare with the game's meter
 
 MiniMeter shows the game's numbers, so they should be exactly the same as the game's own meter window, if the game has one (look in the options). If ForeverMeter is installed, it reads the same meter and can be compared too.
 
 Do one fight of about 30 seconds on a single target. Then compare your total damage and your DPS: MiniMeter versus the game's meter, or ForeverMeter. Write both numbers in the results table. A gap means MiniMeter reads another fight or another kind of number than the other window: note which window shows what.
 
-## 7. Memory
+## 8. Memory
 
 Out of combat, after a few fights, paste:
 
@@ -115,7 +141,7 @@ Out of combat, after a few fights, paste:
 
 Write both numbers down. Do it again after 5 more fights: MiniMeter should stay about the same. An addon that is not installed shows 0.
 
-## 8. In a group (if you can)
+## 9. In a group (if you can)
 
 - [ ] The other group members get their own bar, colored by their class.
 - [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
@@ -136,8 +162,16 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | After the fight: numbers frozen, or DPS going down | |
 | New fight starts from zero | yes / no |
 | Bar colors match the classes | yes / no |
+| Name of a past fight in the title | |
+| `<` goes to | older fights / newer fights |
+| First `<` shows the same fight as `Current fight` | yes / no |
+| A new fight keeps the window on the past fight | yes / no |
+| Number of fights the game keeps | |
+| Past fights still there after `/reload` | yes / no |
+| `Reset` out of combat empties the window | yes / no |
+| `Reset` during a fight | works / blocked / error: ___ |
 | Bars sorted, highest first | yes / no / not tested |
-| Window layout correct (background, bars, texts) | yes / no: what is wrong |
+| Window layout correct (background, bars, texts, buttons) | yes / no: what is wrong |
 | Dragging works | yes / no |
 | Total damage, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
 | DPS, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
