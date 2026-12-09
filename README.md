@@ -6,12 +6,14 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.7.** MiniMeter shows the damage done by each player in a fight, as the game's meter counts it. A movable window shows them as bars, live during the fight: rank, name, damage and damage per second, colored by class.
+**v0.8.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
-The buttons of the title bar browse the fights: `<` goes to the fight before, `>` to the fight after, up to the current one. The title shows `Current fight`, or the name of a past fight with its position, like `Hogger (2/3)`. `Reset` empties the game's meter.
+The buttons of the title bar browse the fights: `<` goes to the fight before, `>` to the fight after, up to the current one. The title shows what is counted and which fight: `Damage: Current`, or the name of a past fight with its position, like `Damage: Hogger (2/3)`. `Reset` empties the game's meter.
+
+The `/mm` command shows or hides the window and chooses what it shows (see [Commands](#commands)). These choices, and where the window was dragged, are saved between sessions.
 
 ```
-Current fight          < > Reset
+Damage: Current        < > Reset
   1. Friend    1900 (190.0)
   2. Tester    1000 (100.0)
 ```
@@ -31,6 +33,18 @@ Versions up to v0.5 read the combat log (`COMBAT_LOG_EVENT_UNFILTERED`). On WoW 
 
 Reload after editing a `.lua` file: `/reload`. Adding a file or editing the `.toc` needs a full restart of the game.
 
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/mm` | Shows or hides the window |
+| `/mm show`, `/mm hide` | Shows the window, hides it |
+| `/mm reset` | Empties the game's meter, like the `Reset` button |
+| `/mm damage`, `healing`, `absorbs`, `interrupts`, `dispels`, `taken` | Chooses what the window shows |
+| `/mm help` | Lists the commands. Any unknown word does the same. |
+
+`/minimeter` works too, in case another addon already uses `/mm`. Capitals don't matter. Interrupts and dispels are shown as a count, without the amount per second.
+
 ## How it works
 
 ```mermaid
@@ -38,18 +52,23 @@ flowchart LR
     Meter["Game's meter<br/>(C_DamageMeter)"] -->|"DAMAGE_METER_* events"| Core["Core.lua<br/>MarkDirty"]
     Core --> Dirty["ns.dirty = true"]
     Ticker["C_Timer ticker<br/>every 0.25 s"] --> Refresh["UI/Window.lua<br/>Refresh"]
-    Dirty -.->|"read the meter only if set"| Refresh
-    Refresh -->|"current fight or ns.view"| Meter
-    Refresh --> Bars["title and bars: rank, name,<br/>damage (per second)"]
+    Dirty -.->|"read the meter only if set<br/>and the window is shown"| Refresh
+    Refresh -->|"ns.mode.type,<br/>current fight or ns.view"| Meter
+    Refresh --> Bars["title and bars: rank, name,<br/>amount (per second)"]
     Buttons["&lt; &gt; buttons"] -->|"Step"| View["ns.view = sessionID<br/>(nil = current fight)"]
     View --> Dirty
-    Reset["Reset button"] -->|"ResetAllCombatSessions"| Meter
+    Reset["Reset button, /mm reset"] -->|"ResetAllCombatSessions"| Meter
+    Slash["Commands.lua<br/>/mm"] -->|"SetMode"| Mode["ns.mode"]
+    Mode --> Dirty
+    Slash -->|"SetMode, SetShown"| DB["MiniMeterDB<br/>saved settings"]
+    Drag["dragging the window"] -->|"position"| DB
 ```
 
 | File | Role |
 |---|---|
-| `MiniMeter/Core.lua` | Receives game events. At login, checks that the game's meter is available (`C_DamageMeter.IsDamageMeterAvailable`) and prints the reason if it isn't. When the meter changes (`DAMAGE_METER_COMBAT_SESSION_UPDATED`, `DAMAGE_METER_CURRENT_SESSION_UPDATED`), it only sets the flag `ns.dirty`. When the meter is emptied (`DAMAGE_METER_RESET`), it also goes back to the current fight (`ns.view = nil`). |
-| `MiniMeter/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set, reads the fight shown (`ReadSession`): the past fight `ns.view` with `C_DamageMeter.GetCombatSessionFromID`, or the current one with `C_DamageMeter.GetCombatSessionFromType`. It writes the fight in the title and shows at most 8 players as bars, in the order the game gives them. Bars are created once and reused, and colored by class. The `<` and `>` buttons change `ns.view` (`Step`), and `Reset` calls `C_DamageMeter.ResetAllCombatSessions`. |
+| `MiniMeter/Core.lua` | Receives game events. Holds the list of modes (`ns.MODES`): what the window can show, and the type of the game's meter for each. At login (`PLAYER_LOGIN`), fills in the missing settings of `MiniMeterDB`, restores the mode (`ns.SetMode`) and the window (`ns.RestoreWindow`), then checks that the game's meter is available (`C_DamageMeter.IsDamageMeterAvailable`) and prints the reason if it isn't. When the meter changes (`DAMAGE_METER_COMBAT_SESSION_UPDATED`, `DAMAGE_METER_CURRENT_SESSION_UPDATED`), it only sets the flag `ns.dirty`. When the meter is emptied (`DAMAGE_METER_RESET`), it also goes back to the current fight (`ns.view = nil`). |
+| `MiniMeter/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set and the window is shown, reads the fight shown (`ReadSession`) for the mode shown: the past fight `ns.view` with `C_DamageMeter.GetCombatSessionFromID`, or the current one with `C_DamageMeter.GetCombatSessionFromType`. It writes the mode and the fight in the title and shows at most 8 players as bars, in the order the game gives them. Bars are created once and reused, and colored by class. The `<` and `>` buttons change `ns.view` (`Step`), and `Reset` calls `C_DamageMeter.ResetAllCombatSessions`. Dragging the window saves its position. `ns.RestoreWindow` puts it back at login, and `ns.SetShown` shows or hides it. |
+| `MiniMeter/Commands.lua` | The `/mm` and `/minimeter` slash commands. The first word typed is looked up in a table of commands (`show`, `hide`, `reset`, `help`), then in the modes (`ns.SetMode`). Any other word prints the help. |
 
 The game's meter returns a new table at each read:
 
@@ -63,7 +82,16 @@ session = {
 }
 ```
 
-The first argument of `GetCombatSessionFromType` chooses the fight (`1` = current or last one, `0` = everything since the last reset), the second one what is counted (`0` = damage done). Both are values of Blizzard's enums `Enum.DamageMeterSessionType` and `Enum.DamageMeterType`, stored in `ns.SESSION_CURRENT` and `ns.meterType`.
+The first argument of `GetCombatSessionFromType` chooses the fight (`1` = current or last one, `0` = everything since the last reset), the second one what is counted. Both are values of Blizzard's enums `Enum.DamageMeterSessionType` and `Enum.DamageMeterType`. The first one is stored in `ns.SESSION_CURRENT`. The second one comes from the mode shown (`ns.mode.type`):
+
+| Mode | `Enum.DamageMeterType` | Amount per second |
+|---|---|---|
+| `damage` | `0` DamageDone | yes |
+| `healing` | `2` HealingDone | yes |
+| `absorbs` | `4` Absorbs | yes |
+| `interrupts` | `5` Interrupts | no |
+| `dispels` | `6` Dispels | no |
+| `taken` | `7` DamageTaken | yes |
 
 ### Past fights
 
@@ -75,6 +103,20 @@ list = { { sessionID = 12, name = "Hogger", durationSeconds = 10 }, ... }
 
 `ns.view` holds the `sessionID` of the past fight shown, or `nil` for the current fight, which follows the new fights. The ID always points to the same fight, even when the list grows. The arrows walk through the positions `1` to `#list`, then `#list + 1` for the current fight. When the game no longer keeps the fight shown, the window goes back to the current fight.
 
+### Saved settings
+
+The `.toc` line `## SavedVariables: MiniMeterDB` asks the game to keep the global `MiniMeterDB` between sessions. The game writes it to the disk at logout and at `/reload`, in `WTF/Account/<account>/SavedVariables/MiniMeter.lua`. At the next session, it gives it back after running the addon's files, before `PLAYER_LOGIN`: so MiniMeter reads it only at login.
+
+```lua
+MiniMeterDB = {
+	mode = "healing",	-- key of the mode shown ("damage" by default)
+	shown = false,		-- the window is shown (true by default)
+	point = "TOPLEFT", relativePoint = "TOPLEFT", x = 100, y = -50,	-- once the window has been dragged
+}
+```
+
+At login, each missing setting gets its default value from `DEFAULTS`. The test is `== nil`, so a saved `false` is kept. A saved mode that no longer exists goes back to `damage`. The fight shown is not saved: after a `/reload`, the window is back on the current fight.
+
 ### Secret values
 
 In combat, the game hides the names and amounts behind **secret values**, and sometimes the name of a fight too. An addon can store them, pass them to a function, test them (`if x then`, `x or 0`) and give them to widgets: `FontString:SetText`, `FontString:SetFormattedText`, `StatusBar:SetMinMaxValues`, `StatusBar:SetValue`. Arithmetic, comparisons and indexing raise a Lua error at once. `classFilename` and `sessionID` are never secret.
@@ -83,19 +125,21 @@ So MiniMeter computes nothing and sorts nothing: the game gives the damage per s
 
 ### Performance rules
 
-- **Read only when it changed**: the meter events and the arrows only set a flag. The window reads the game's meter, which builds a new table each time, only when the flag is set, and at most 4 times per second. The list of past fights is read only when the window shows a past fight, or when an arrow is clicked.
+- **Read only when it changed**: the meter events, the arrows and the modes only set a flag. The window reads the game's meter, which builds a new table each time, only when the flag is set, and at most 4 times per second. The list of past fights is read only when the window shows a past fight, or when an arrow is clicked.
+- **Nothing while hidden**: a hidden window doesn't read the game's meter. The flag stays set, and the window redraws as soon as it is shown again.
 - **Let the widgets format**: texts go through `SetFormattedText`, which formats inside the game and accepts secret values. No Lua string is created for them.
 - **Reuse**: bars are created the first time they are needed, then reused.
 - **Locals over globals**: `C_DamageMeter.GetCombatSessionFromType` and `RAID_CLASS_COLORS` are copied into locals.
 
 ## Testing without the game
 
-`sim/sim.lua` is a fake WoW written in plain Lua 5.1. It loads the addon the way the game does: it reads the `.toc` and calls each file with `(addonName, ns)`. It provides the API the addon uses, including a fake `C_DamageMeter` that adds up the damage of scripted fights and keeps the finished ones. It clicks the window's buttons, prints what the window shows, and checks it.
+`sim/sim.lua` is a fake WoW written in plain Lua 5.1. It loads the addon the way the game does: it reads the `.toc` and calls each file with `(addonName, ns)`. It provides the API the addon uses, including a fake `C_DamageMeter` that adds up the damage, healing and interrupts of scripted fights and keeps the finished ones. It clicks the window's buttons, types `/mm` commands, prints what the window shows, and checks it.
 
 - **Fake secret values**: during the scripted fight, every name and amount is a secret, a table that raises an error on arithmetic, comparison, indexing or call. Only the fake widgets reveal them. A calculation on a secret fails at the addon's line, as in game. Two differences: `type()` says `"table"`, and `string.format()` refuses a secret, where the game accepts it.
 - **Strict widgets**: its fake frames remember what the addon displays (texts, bar values, shown or hidden) and ignore a list of real methods (sizes, positions, colors, fonts). Any other method name raises an error, which catches typos like `SetMinMaxValue`. A method the simulator doesn't know yet raises the same error: add it to its list. Script names are checked too: `SetScript("Onclick", ...)` raises an error, like in game. A layout mistake only shows up in game.
-- **Read count**: it counts how many times the addon reads the game's meter, to check that the window reads it only when it changed.
-- **Checks**: the scenario plays two fights, goes back to the oldest one with `<`, comes back with `>`, starts a third fight while a past one is shown, then clicks `Reset`. After each step, it compares the title and the first bar with what it expects, and prints a `FAIL` line for each difference.
+- **Read count**: it counts how many times the addon reads the game's meter, to check that the window reads it only when it changed, and never while it's hidden.
+- **Slash commands and `/reload`**: a command like `/mm healing` is found in the `SLASH_*` globals and sent to `SlashCmdList`, as in game. The fake `/reload` keeps only the variables listed after `## SavedVariables` in the `.toc`, and erases every other global the addon created. Then it loads the addon again and gives them back before `PLAYER_LOGIN`.
+- **Checks**: the scenario plays two fights, goes back to the oldest one with `<`, comes back with `>`, switches to healing and interrupts with `/mm`, starts a third fight while a past one is shown, then clicks `Reset`. Then it drags the window, hides it, and checks that everything comes back after a fake `/reload`: the window hidden, its position and the mode. After each step, it compares the title and the first bar, or the settings, with what it expects, and prints a `FAIL` line for each difference.
 
 It needs **Lua 5.1**, the version WoW uses. Newer versions behave differently. To build it without root:
 
@@ -123,20 +167,24 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.5 Window with bars, refreshed a few times per second
 - [x] v0.6 Read the game's meter (`C_DamageMeter`) instead of the combat log, forbidden on WoW Forever
 - [x] v0.7 Browse the past fights, reset button
-- [ ] `/mm` slash commands, saved settings, and the choice of what the window shows (damage, healing, interrupts...)
+- [x] v0.8 `/mm` slash commands, saved settings, and the choice of what the window shows (damage, healing, interrupts...)
 - [ ] The overall total
 - [ ] Damage per spell
 - [ ] Profiling and optimization
 
 ## Known limitations
 
-- The window always shows the damage done. Its position, and the fight shown, are not saved between sessions yet.
-- `Reset` empties the game's meter at the first click, without asking for confirmation.
+- The fight shown is not saved: after a `/reload`, the window is back on the current fight.
+- The size of the window and the number of bars (8) are fixed.
+- `Reset` and `/mm reset` empty the game's meter at once, without asking for confirmation.
 - The numbers are the game's: what counts as damage, and when a fight starts and ends, is decided by the game's meter.
 - Not checked in game yet, and covered by the [in-game test session](docs/in-game-test-session.md) checklist:
   - `## Interface: 16001` in the `.toc` is taken from ForeverMeter, an addon for WoW Forever.
   - The order of the bars: ForeverMeter's code says the game gives the players sorted, highest first.
   - The three `DAMAGE_METER_*` event names.
   - The direction of the arrows: `<` assumes the game lists its fights from the oldest to the newest. The order is not documented.
-  - Whether the game's list also holds the current fight. If it does, the last position before `Current fight` shows the same fight.
+  - Whether the game's list also holds the current fight. If it does, the last position before the current fight shows the same fight.
   - Whether `Reset` works during a fight.
+  - The modes other than damage: whether the game's meter counts healing, absorbs, interrupts, dispels and damage taken on WoW Forever. Retail's types `8` (avoidable damage taken) and `10` (damage taken by enemies) are left out, because they may not exist there.
+  - Whether `/mm` is free, or already used by another addon.
+  - The saved settings after a full restart of the game, and their file in `WTF/`.

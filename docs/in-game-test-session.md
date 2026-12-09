@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.7**: the window shows the damage done in a fight, read from the game's own meter (`C_DamageMeter`). The buttons `<` and `>` of its title bar browse the past fights, and `Reset` empties the meter. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.8**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar browse the past fights, and `Reset` empties the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -24,6 +24,8 @@ Or with plain git, which asks for your GitHub login:
 ```sh
 git clone https://github.com/Blaeste/MiniMeter.git
 ```
+
+If the game is running while you update, quit it completely and start it again. v0.8 adds a file (`Commands.lua`) and changes the `.toc`, which the game reads only at startup: a `/reload` is not enough.
 
 ## 2. Install the addon
 
@@ -55,7 +57,7 @@ Skip this step if the link from the first session is still there.
    - [ ] No "blocked from an action only available to the Blizzard UI" message.
    - [ ] The message `MiniMeter loaded. Hello <your name>!` shows up, with `MiniMeter` in green.
    - [ ] No message `MiniMeter: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
-   - [ ] The window shows up at the center of the screen, with the title `Current fight`, and the buttons `<`, `>` and `Reset` at the top right.
+   - [ ] The window shows up at the center of the screen, with the title `Damage: Current`, and the buttons `<`, `>` and `Reset` at the top right.
 3. Get the real interface number:
    ```
    /run print((select(4, GetBuildInfo())))
@@ -92,46 +94,76 @@ Find a training dummy, or easy mobs if there is no dummy.
 
 1. Do 3 short fights on the dummy. Between two fights, wait until you are out of combat.
 2. Click `<` once.
-   - Write down the title. It should be the name of a fight and its position, like `Training Dummy (3/3)`. What is the name: the target, or something else?
-   - Is it the fight you just finished? If it is exactly the same as `Current fight`, the game also lists the current fight: note it.
+   - Write down the title. It should be the name of a fight and its position, like `Damage: Training Dummy (3/3)`. What is the name: the target, or something else?
+   - Is it the fight you just finished? If it is exactly the same as `Damage: Current`, the game also lists the current fight: note it.
 3. Click `<` again, until the title stops changing.
    - [ ] Each click goes to an **older** fight, down to `(1/<count>)`. If `<` goes to newer fights instead, the game lists its fights from the newest: note it, it's a one-line fix.
    - [ ] At the end, more clicks change nothing.
-4. Click `>` until the title is `Current fight` again.
+4. Click `>` until the title is `Damage: Current` again.
    - [ ] More clicks on `>` change nothing.
 5. Go back to a past fight with `<`, then start a new fight.
    - [ ] The window stays on the past fight during the new one.
-   - [ ] Clicking `>` up to `Current fight` shows the new fight, live.
+   - [ ] Clicking `>` up to `Damage: Current` shows the new fight, live.
 6. Type `/reload`, then click `<`.
    - Are the past fights still there? Write it down.
 7. Out of combat, click `Reset`.
-   - [ ] The bars disappear, and the title is `Current fight`.
+   - [ ] The bars disappear, and the title is `Damage: Current`.
    - [ ] `<` changes nothing: there is no past fight left.
 8. During a fight, click `Reset`.
    - Does it empty the window? Is there a blocking message or a Lua error? Write down what happens.
 
 After many fights, note the count shown in the title with `<`: it is the number of fights the game keeps.
 
-## 6. The window
+## 6. Commands and saved settings
+
+1. Type `/mm help`.
+   - [ ] The list of commands shows up, with `MiniMeter` in green.
+   - If another addon answers instead, `/mm` is already taken: note it, and type `/minimeter` instead of `/mm` for the rest of the session.
+2. Type `/mm` twice.
+   - [ ] The first one hides the window, the second one shows it again.
+3. Try each mode during a fight: type the command, then do what it counts.
+
+   | Command | Title | What to do |
+   |---|---|---|
+   | `/mm healing` | `Healing: Current` | heal yourself or someone else |
+   | `/mm absorbs` | `Absorbs: Current` | put a shield on yourself, if your class has one |
+   | `/mm interrupts` | `Interrupts: Current` | interrupt a mob that casts a spell |
+   | `/mm dispels` | `Dispels: Current` | dispel a buff or a debuff |
+   | `/mm taken` | `Taken: Current` | let a mob hit you |
+   | `/mm damage` | `Damage: Current` | back to damage |
+
+   - [ ] The title changes at once, even during a fight.
+   - [ ] For interrupts and dispels, the right of the bar shows a count, without a number in parentheses.
+   - Write down which modes show bars. For a mode that stays empty, or gives a Lua error, note which one: the game may not count it on WoW Forever.
+4. Type `/mm what`.
+   - [ ] The list of commands shows up, and the title doesn't change.
+5. Type `/mm healing`, drag the window to another place, then type `/mm hide` and `/reload`.
+   - [ ] After the reload, the window stays hidden.
+   - [ ] `/mm show` shows it where you left it, with the title `Healing: Current`.
+6. Quit the game completely, start it again, and enter the world.
+   - [ ] The window is still where you left it, with the title `Healing: Current`.
+   - [ ] In the Forever game folder, the file `WTF/Account/<your account>/SavedVariables/MiniMeter.lua` exists and holds `MiniMeterDB`, with `mode = "healing"`.
+   - Type `/mm damage` to go back to damage for the rest of the session.
+
+## 7. The window
 
 - [ ] The dark background covers the title and the bars.
 - [ ] The bars are stacked one under the other, inside the window.
 - [ ] Names and numbers fit in their bar and don't overlap.
-- [ ] A long title is cut with `...` before the `<` button, and doesn't run under the buttons.
+- [ ] A long title, like `Interrupts: <a past fight> (1/3)`, is cut with `...` before the `<` button, and doesn't run under the buttons.
 - [ ] The text of a button turns from yellow to white when the mouse is over it.
 - [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
 - [ ] Left-click and drag moves the window, and it stops when you release the button.
-- [ ] After `/reload`, the window is back at the center, on `Current fight`. That's expected in v0.7: saving its position comes with the next lesson.
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
-## 7. Precision: compare with the game's meter
+## 8. Precision: compare with the game's meter
 
 MiniMeter shows the game's numbers, so they should be exactly the same as the game's own meter window, if the game has one (look in the options). If ForeverMeter is installed, it reads the same meter and can be compared too.
 
 Do one fight of about 30 seconds on a single target. Then compare your total damage and your DPS: MiniMeter versus the game's meter, or ForeverMeter. Write both numbers in the results table. A gap means MiniMeter reads another fight or another kind of number than the other window: note which window shows what.
 
-## 8. Memory
+## 9. Memory
 
 Out of combat, after a few fights, paste:
 
@@ -141,7 +173,7 @@ Out of combat, after a few fights, paste:
 
 Write both numbers down. Do it again after 5 more fights: MiniMeter should stay about the same. An addon that is not installed shows 0.
 
-## 9. In a group (if you can)
+## 10. In a group (if you can)
 
 - [ ] The other group members get their own bar, colored by their class.
 - [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
@@ -164,12 +196,18 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | Bar colors match the classes | yes / no |
 | Name of a past fight in the title | |
 | `<` goes to | older fights / newer fights |
-| First `<` shows the same fight as `Current fight` | yes / no |
+| First `<` shows the same fight as `Damage: Current` | yes / no |
 | A new fight keeps the window on the past fight | yes / no |
 | Number of fights the game keeps | |
 | Past fights still there after `/reload` | yes / no |
 | `Reset` out of combat empties the window | yes / no |
 | `Reset` during a fight | works / blocked / error: ___ |
+| Command that answers | `/mm` / only `/minimeter` |
+| Modes that show bars | healing / absorbs / interrupts / dispels / taken |
+| Modes empty or with an error (which error) | |
+| Hidden window stays hidden after `/reload` | yes / no |
+| Position and mode kept after a full restart | yes / no |
+| `MiniMeter.lua` in `WTF/Account/<account>/SavedVariables/` | yes / no |
 | Bars sorted, highest first | yes / no / not tested |
 | Window layout correct (background, bars, texts, buttons) | yes / no: what is wrong |
 | Dragging works | yes / no |
