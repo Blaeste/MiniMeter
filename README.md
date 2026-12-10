@@ -272,7 +272,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - The share in % is hidden in combat: the game hides the amounts, so they can't be divided.
 - In combat, the game can hide the class and spec of the players: their bars are grey, with a grey icon, until the window redraws out of combat. Your own bar keeps the icon and color of your class.
 - `Reset` and `/mm reset` empty the game's meter at once, without asking for confirmation.
-- The question in a new instance compares the instance's ID, which is the same for each run of a dungeon. Running the same dungeon twice in a row doesn't ask again: use `Reset`.
+- The question for a new run of the same dungeon relies on the reset message, which the game sends only to the player who reset the instance, or on 5 minutes away. A member who runs it again sooner, without seeing the reset, isn't asked: use `Reset`.
 - The numbers are the game's: what counts as damage, and when a fight starts and ends, is decided by the game's meter.
 - Not checked in game yet, and covered by the [in-game test session](docs/in-game-test-session.md) checklist:
   - `## Interface: 16001` in the `.toc` is taken from ForeverMeter, an addon for WoW Forever.
