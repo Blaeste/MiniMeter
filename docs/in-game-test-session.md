@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.11**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.12**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. Since v0.12, entering a new instance shows a popup that offers to reset the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -87,7 +87,7 @@ Find a training dummy, or easy mobs if there is no dummy.
    - Nothing: try again with `GetCombatSessionFromType(0,0)` (everything since the last reset) instead of `(1,0)`. Write down which one gives lines.
    - An error: copy it.
 3. **After the fight**, watch the window for about 30 seconds without fighting:
-   - [ ] A % shows up on the right of the bar, and the numbers move left to make room for it. Write down how long it takes. If it shows up only after you click `<` and `>`, note it: the window waits for an event of the game's meter to redraw.
+   - [ ] A % shows up on the right of the bar, and the numbers move left to make room for it, within a second of the end of the fight. Write down how long it takes. If it shows up only after you click `<` and `>`, note it: the amounts were still secret when the fight ended.
    - Do the numbers stay frozen?
    - Does the DPS keep going down? ForeverMeter notes that the game keeps counting the duration of the current fight after it ends.
 4. Start a new fight.
@@ -234,6 +234,31 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 - Pets: do they show up as their own bar, with a gray bar and a grey square for the icon? Note what you see.
 - Die while your group keeps fighting: does the window keep counting the fight? Note what you see.
 
+## 12. A new instance (in a dungeon)
+
+Do it on your next dungeon run, or with any instance you can enter.
+
+1. Before you enter, make sure the game's meter holds at least one fight: fight a mob outside, then check that `<` shows a past fight.
+2. Enter the dungeon.
+   - [ ] After the loading screen, a popup asks `MiniMeter: you entered <dungeon name>.` then `Reset the meter?`. Write down the name it shows.
+   - [ ] Its buttons are in the language of the game: `Yes` and `No`, or `Oui` and `Non` on a French client.
+3. Click `No`.
+   - [ ] The window keeps its fights: `<` still shows the past fights.
+4. Type `/reload`.
+   - [ ] No popup after the reload.
+5. Leave the dungeon, then enter it again. If you die and run back from the graveyard, it's the same test.
+   - [ ] No popup: it's the same instance.
+6. Enter another instance, after fighting at least once.
+   - [ ] The popup shows up again. Click `Yes`.
+   - [ ] The bars disappear, the title is `Damage: Current`, and `<` changes nothing.
+   - [ ] No message "blocked from an action only available to the Blizzard UI", and no Lua error, after the click.
+7. Paste:
+   ```
+   /run print(MiniMeterDB.lastInstance)
+   ```
+   - [ ] It prints a number, the ID of the instance. Write it down.
+8. If you can, enter a battleground or an arena: does the popup show up there too? Write it down.
+
 ## Results to bring back
 
 | Check | Result |
@@ -285,6 +310,14 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | Memory after a few fights, MiniMeter / ForeverMeter | ___ KB / ___ KB |
 | Memory after 5 more fights, MiniMeter | ___ KB |
 | Group test done | yes / no, and what you saw (pets, outsiders, death) |
+| Popup in a new instance | yes / no / error: ___ |
+| Name shown in the popup | |
+| Popup buttons in the language of the game | yes / no |
+| `No` keeps the fights, `Yes` empties the meter | yes / no |
+| No popup after `/reload`, or back in the same instance | yes / no |
+| Blocked message or Lua error after a click on the popup | no / yes: ___ |
+| `MiniMeterDB.lastInstance` | ___ |
+| Popup in a battleground or an arena | yes / no / not tested |
 | Lua errors (exact text) | |
 
 ## After the session
