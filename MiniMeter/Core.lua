@@ -141,14 +141,58 @@ StaticPopupDialogs.MINIMETER_RESET = {
 }
 
 
+-- Back in the same instance sooner than this, with no reset in between, is the
+-- same run: a corpse run, a trip out to repair. Later, it's a new run.
+local SAME_RUN_TIME = 300		-- seconds
+
+local inInstanceID		-- the instance we are in, nil in the open world
+local leftAt			-- GetTime() when we last left an instance
+local resetSeen = false	-- the game said an instance was reset, since we left
+
+-- The game's message when an instance is reset ("%s has been reset."), as a
+-- pattern: the special characters escaped, the %s turned into "anything"
+local RESET_PATTERN
+if INSTANCE_RESET_SUCCESS then
+	RESET_PATTERN = "^" .. INSTANCE_RESET_SUCCESS:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0"):gsub("%%s", ".+") .. "$"
+end
+
+-- A message of the game in the chat: an instance was reset? Then the next time
+-- we enter it, it's a new run.
+function events.CHAT_MSG_SYSTEM(text)
+	if not RESET_PATTERN or issecretvalue(text) then return end
+	if text:match(RESET_PATTERN) then
+		resetSeen = true
+	end
+end
+
+
 -- After each loading screen: login, /reload, entering or leaving an instance.
--- In an instance we were not in last time, offer to reset the meter, so that the
--- overall total starts with it.
-function events.PLAYER_ENTERING_WORLD()
+-- When a new run starts, offer to reset the meter, so that the overall total
+-- starts with it. A new run: another instance than last time, or the same one
+-- after it was reset, or after SAME_RUN_TIME away from it.
+function events.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
 	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
-	if instanceType == "none" then return end
-	if instanceID == ns.db.lastInstance then return end
+	if instanceType == "none" then
+		if inInstanceID then
+			leftAt = GetTime()		-- we just left an instance
+		end
+		inInstanceID = nil
+		return
+	end
+
+	-- A loading screen inside the same instance (a teleporter), or a /reload: same run
+	local wasHere = inInstanceID == instanceID
+	inInstanceID = instanceID
+	if wasHere or isReloadingUi then return end
+
+	if instanceID == ns.db.lastInstance and not resetSeen then
+		-- Logged in inside it (a disconnection), or back soon: same run
+		if isInitialLogin then return end
+		if leftAt and GetTime() - leftAt < SAME_RUN_TIME then return end
+	end
+
 	ns.db.lastInstance = instanceID
+	resetSeen = false
 	if #C_DamageMeter.GetAvailableCombatSessions() == 0 then return end
 	StaticPopup_Show("MINIMETER_RESET", name)
 end

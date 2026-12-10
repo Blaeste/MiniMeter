@@ -258,8 +258,11 @@ Do it on your next dungeon run, or with any instance you can enter.
    - [ ] The window keeps its fights: `<` still shows the past fights.
 4. Type `/reload`.
    - [ ] No popup after the reload.
-5. Leave the dungeon, then enter it again. If you die and run back from the graveyard, it's the same test.
-   - [ ] No popup: it's the same instance.
+5. Leave the dungeon, then enter it again within 5 minutes. If you die and run back from the graveyard, it's the same test.
+   - [ ] No popup: it's the same run.
+5b. (v0.14) Finish the dungeon, leave it, and reset it (right-click your portrait, Reset all instances, as the group leader).
+   - [ ] The chat says `<dungeon> has been reset.` Enter it again: the popup asks again.
+   - [ ] Without a reset: leave, wait more than 5 minutes outside, enter again: the popup asks again.
 6. Enter another instance, after fighting at least once.
    - [ ] The popup shows up again. Click `Yes`.
    - [ ] The bars disappear, the title is `Damage: Current`, and `<` changes nothing.

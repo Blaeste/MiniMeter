@@ -6,7 +6,7 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.13.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
+**v0.14.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
 The window is flat: plain bars in the class color, a dark title bar, a narrow font with a black shadow. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
 
@@ -183,11 +183,14 @@ At login, each missing setting gets its default value from `DEFAULTS`. The test 
 
 `PLAYER_ENTERING_WORLD` comes after each loading screen: login, `/reload`, entering or leaving an instance. `GetInstanceInfo()` gives the name of the zone (1st value), its type (2nd value: `"none"` in the open world, `"party"`, `"raid"`, `"pvp"`, `"arena"`...) and the instance's ID (8th value). Then MiniMeter:
 
-1. does nothing in the open world;
-2. does nothing if the ID is the one saved in `MiniMeterDB.lastInstance`: a `/reload`, or back after a corpse run;
-3. saves the new ID;
-4. does nothing if the game keeps no fight (`C_DamageMeter.GetAvailableCombatSessions()` is empty): there is nothing to reset;
-5. shows the popup `MINIMETER_RESET`, described in the game's table `StaticPopupDialogs`, with the name of the instance. `Yes` calls `C_DamageMeter.ResetAllCombatSessions`, like the `Reset` button. `No`, or `Escape`, keeps everything.
+1. in the open world, remembers when you left the instance (`GetTime()`), and stops there;
+2. does nothing after a loading screen inside the same instance, or after a `/reload`;
+3. does nothing if the ID is the one saved in `MiniMeterDB.lastInstance`, no reset was seen, and you left it less than 5 minutes ago (`SAME_RUN_TIME`) or you just logged in inside it: it's the same run (a corpse run, a trip out to repair, a disconnection);
+4. otherwise it's a new run: another instance, or the same one after it was reset, or after more than 5 minutes away. It saves the ID;
+5. does nothing if the game keeps no fight (`C_DamageMeter.GetAvailableCombatSessions()` is empty): there is nothing to reset;
+6. shows the popup `MINIMETER_RESET`, described in the game's table `StaticPopupDialogs`, with the name of the instance. `Yes` calls `C_DamageMeter.ResetAllCombatSessions`, like the `Reset` button. `No`, or `Escape`, keeps everything.
+
+A reset is seen in the chat: the game's message `INSTANCE_RESET_SUCCESS` (`"%s has been reset."`, in the language of the game) comes as `CHAT_MSG_SYSTEM`. MiniMeter turns it into a pattern and remembers that a reset happened, until the next question. The game sends that message to the player who reset the instance, usually the group leader: for the others, the 5 minutes rule does the job.
 
 The buttons use the game's `YES` and `NO`, in the language of the game. The popup asks for `preferredIndex = 3`, a popup slot the game's own popups leave free.
 
@@ -255,6 +258,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.12 Offer to reset the meter when entering a new instance
 - [x] v0.12.1 Fix: no bars in combat, because the game hides the spec and class (secret values)
 - [x] v0.13 Logo, minimap button and addon compartment
+- [x] v0.14 Offer the reset again for a new run of the same dungeon (after a reset, or 5 minutes away)
 - [ ] Tooltip on mouse over: the spells and targets of a player
 - [ ] Combat timer, and a live graph of your damage over time
 - [ ] One curve per player on the graph

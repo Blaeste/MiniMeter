@@ -220,7 +220,11 @@ local EVENTS = {
     PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
     DAMAGE_METER_COMBAT_SESSION_UPDATED = true, DAMAGE_METER_CURRENT_SESSION_UPDATED = true,
     DAMAGE_METER_RESET = true,
+    CHAT_MSG_SYSTEM = true,
 }
+
+-- The game's message when an instance is reset
+INSTANCE_RESET_SUCCESS = "%s has been reset."
 
 function Widget:RegisterEvent(event)
     if not EVENTS[event] then
@@ -1219,6 +1223,26 @@ EnterZone("Westfall", "none", 0)
 Check("no popup in the open world", PopupShown(), nil)
 EnterZone("The Deadmines", "party", 36)
 Check("no popup back in the same instance", PopupShown(), nil)
+
+print("-- back in the same instance after 5 minutes away: a new run, the question again")
+EnterZone("Westfall", "none", 0)
+now = now + 301
+EnterZone("The Deadmines", "party", 36)
+Check("popup for a new run after 5 minutes", PopupShown(), "MINIMETER_RESET")
+ClickPopup("button2")
+
+print("-- the instance is reset, then back in at once: a new run, the question again")
+EnterZone("Westfall", "none", 0)
+FireEvent("CHAT_MSG_SYSTEM", "The Deadmines has been reset.")
+EnterZone("The Deadmines", "party", 36)
+Check("popup for a new run after a reset", PopupShown(), "MINIMETER_RESET")
+ClickPopup("button2")
+
+print("-- another message in the chat: not a reset, back in at once: no question")
+EnterZone("Westfall", "none", 0)
+FireEvent("CHAT_MSG_SYSTEM", "You are now away.")
+EnterZone("The Deadmines", "party", 36)
+Check("no popup after another system message", PopupShown(), nil)
 
 print("-- another instance: Yes empties the meter")
 EnterZone("Wailing Caverns", "party", 43)
