@@ -31,10 +31,17 @@ function commands.overall()
 end
 
 
+-- Shows or hides the button on the minimap
+function commands.minimap()
+	ns.SetMinimapShown(not ns.db.minimap)
+end
+
+
 function commands.help()
 	print("|cff33ff99" .. addonName .. "|r commands:")
 	print("  /mm - show or hide the window")
 	print("  /mm show, hide, reset, help")
+	print("  /mm minimap - show or hide the minimap button")
 	print("  /mm current, overall - the current fight, or everything since the last reset")
 	print("  Right-click a player's bar: their spells. Right-click again: back to the players")
 	local keys = {}

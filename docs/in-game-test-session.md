@@ -210,6 +210,17 @@ Compare the window with the drawing of the simulator: run `lua sim/sim.lua` on t
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
+## 8b. Logo and minimap button (v0.13)
+
+- [ ] On the character screen, the AddOns list shows MiniMeter's logo (golden bars on a purple disc) next to its name.
+- [ ] A round button with the logo sits on the edge of the minimap. Its tooltip shows `Showing: Damage` and the clicks.
+- [ ] Left-click on it hides the window, a second one shows it again.
+- [ ] Right-click on it goes to Healing, then Absorbs... and back to Damage after Taken. The title of the window follows.
+- [ ] Dragging it moves it around the minimap, and it stays there after `/reload`.
+- [ ] `/mm minimap` hides it, a second time shows it again, and that is kept after `/reload`.
+- [ ] The addon compartment under the minimap lists MiniMeter, and a click shows or hides the window.
+- [ ] Note: `sim/sim.lua` has no fake `Minimap` or `GameTooltip` yet; if it stops on `UI/MinimapButton.lua`, add them to the sim.
+
 ## 9. Precision: compare with the game's meter
 
 MiniMeter shows the game's numbers, so they should be exactly the same as the game's own meter window, if the game has one (look in the options). If ForeverMeter is installed, it reads the same meter and can be compared too.
