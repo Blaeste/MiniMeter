@@ -68,6 +68,17 @@ function GetBuildInfo()
 end
 
 function UnitName(unit) return "Tester" end
+function UnitClass(unit) return "Mage", "MAGE", 8 end
+
+-- A fake clock: TickTimers() moves it forward by 0.25 s
+local now = 1000
+function GetTime() return now end
+
+-- Empties a table and keeps it (WoW's table.wipe)
+function wipe(t)
+    for key in pairs(t) do t[key] = nil end
+    return t
+end
 
 RAID_CLASS_COLORS = {
     MAGE    = { r = 0.25, g = 0.78, b = 0.92 },
@@ -75,24 +86,77 @@ RAID_CLASS_COLORS = {
     PRIEST  = { r = 1.00, g = 1.00, b = 1.00 },
 }
 
--- A few spells, by spellID
+-- Where each class is in the game's sheet of class icons (left, right, top, bottom)
+CLASS_ICON_TCOORDS = {
+    WARRIOR = { 0, 0.25, 0, 0.25 },
+    MAGE    = { 0.25, 0.49609375, 0, 0.25 },
+    PRIEST  = { 0.49609375, 0.7421875, 0.25, 0.5 },
+}
+
+-- A few spells, by spellID, and their icons
 local SPELLS = { [133] = "Fireball", [116] = "Frostbolt", [6603] = "Auto Attack", [2061] = "Flash Heal", [2139] = "Counterspell" }
+local SPELL_ICONS = { [133] = 9133, [116] = 9116, [6603] = 9603, [2061] = 9061, [2139] = 9139 }
+
+-- The spec of each player, by the fileID of its icon (0 = none: the class icon shows)
+local SPECS = { Tester = 9001, Healer = 9003 }
+
+-- What sim/html.lua draws for each fake fileID: a square with a color and two letters
+local TEXTURES = {
+    [9001] = { "Fr", "#3f8fd8" },   -- Frost mage
+    [9003] = { "Ho", "#e8e0b0" },   -- Holy priest
+    [9133] = { "Fb", "#e8743b" },   -- Fireball
+    [9116] = { "Fb", "#7fb8e8" },   -- Frostbolt
+    [9603] = { "At", "#9a9a9a" },   -- Auto Attack
+    [9061] = { "FH", "#f2e6a0" },   -- Flash Heal
+    [9139] = { "Cs", "#a070e0" },   -- Counterspell
+}
 
 -- Who listens to what: listeners["PLAYER_LOGIN"] = { frame1, frame2, ... }
 local listeners = {}
 
--- Fake widgets (frames, textures, texts): they remember what the addon shows
--- and ignore the rest (size, position, colors...)
+-- Like the game, a wrong argument is an error, at the addon's line
+local function ArgError(n, fname, message)
+    error(AddonLine() .. string.format("bad argument #%d to '%s' (%s)", n, fname, message), 0)
+end
+
+local function CheckNumber(value, n, fname)
+    if type(value) ~= "number" then
+        ArgError(n, fname, "number expected, got " .. type(value))
+    end
+end
+
+-- A secret passed to the game's functions: the simulator refuses it. In game, the
+-- documentation says these functions take secrets only from Blizzard's own code.
+local function CheckNotSecret(value, n, fname)
+    if issecretvalue(value) then
+        ArgError(n, fname, "secret value: test it with issecretvalue first")
+    end
+end
+
+-- Colors go from 0 to 1 in WoW, not from 0 to 255. The alpha is optional.
+local function CheckColor(fname, r, g, b, a)
+    local values = { r, g, b, a }
+    for n = 1, 4 do
+        local value = values[n]
+        if n < 4 or value ~= nil then
+            CheckNumber(value, n, fname)
+            if value < 0 or value > 1 then
+                ArgError(n, fname, "colors go from 0 to 1, got " .. value)
+            end
+        end
+    end
+end
+
+-- Fake widgets (frames, textures, texts, fonts): they remember what the addon
+-- sets, for the checks of the scenario and for the drawing of sim/html.lua
 local Widget = {}   -- the methods every fake widget shares
 
 local function noop() end
 
--- Real WoW methods that change nothing we check: they do nothing here
+-- Real WoW methods that change nothing we check or draw: they do nothing here
 local IGNORED = {
-    "SetSize", "SetAllPoints", "SetClampedToScreen",
-    "SetMovable", "EnableMouse", "EnableMouseWheel", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
-    "SetColorTexture", "SetStatusBarTexture", "SetStatusBarColor",
-    "SetJustifyH", "SetWordWrap", "SetNormalFontObject", "SetHighlightFontObject",
+    "SetClampedToScreen", "SetOrientation", "SetMovable", "EnableMouse", "EnableMouseWheel",
+    "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightFontObject",
 }
 for i = 1, #IGNORED do
     Widget[IGNORED[i]] = noop
@@ -110,8 +174,14 @@ local WidgetMeta = {
     end,
 }
 
-local function NewWidget()
-    return setmetatable({ scripts = {}, shown = true }, WidgetMeta)
+-- kind: "Frame", "StatusBar", "Button", "Texture", "FontString" or "Font"
+local function NewWidget(kind, parent)
+    return setmetatable({ kind = kind, parent = parent, scripts = {}, shown = true,
+        points = {}, regions = {}, children = {} }, WidgetMeta)
+end
+
+local function IsWidget(value)
+    return getmetatable(value) == WidgetMeta
 end
 
 function Widget:RegisterEvent(event)
@@ -133,11 +203,35 @@ function Widget:SetScript(name, fn)
     self.scripts[name] = fn
 end
 
+-- The font of a text: its own, or the one of its font object
+local function FontOf(widget)
+    if widget.fontPath then return widget end
+    return widget.fontObject
+end
+
+-- A text without a font can't be drawn: the game refuses it
+local function CheckFont(widget, fname)
+    if widget.kind == "FontString" and not (FontOf(widget) and FontOf(widget).fontPath) then
+        error(AddonLine() .. fname .. "(): Font not set (give the FontString a font object, or call SetFont)", 0)
+    end
+end
+
 -- Widgets accept secrets: they reveal them to display them
-function Widget:SetText(text) self.text = Reveal(text) end
+function Widget:SetText(text)
+    CheckFont(self, "SetText")
+    self.text = Reveal(text)
+end
 function Widget:SetFormattedText(fmt, ...)
+    CheckFont(self, "SetFormattedText")
     local ok, text = pcall(string.format, fmt, RevealAll(...))
-    if not ok then error(AddonLine() .. "SetFormattedText: " .. text, 0) end
+    if not ok then
+        -- A % sign alone: in a format, it is written %%
+        local plain = type(fmt) == "string" and fmt:gsub("%%%%", "") or ""   -- without the %% signs
+        if plain:find("%%[^%-%d%.cdiouxXeEfgGqs]") or plain:find("%%$") then
+            text = text .. " (to show a % sign, write %% in the format)"
+        end
+        error(AddonLine() .. "SetFormattedText: " .. text, 0)
+    end
     self.text = text
 end
 function Widget:SetMinMaxValues(min, max) self.min, self.max = Reveal(min), Reveal(max) end
@@ -146,40 +240,239 @@ function Widget:Show() self.shown = true end
 function Widget:Hide() self.shown = false end
 function Widget:SetShown(shown) self.shown = shown and true or false end
 function Widget:IsShown() return self.shown end
+-- Shown, and every parent shown too
+function Widget:IsVisible()
+    if not self.shown then return false end
+    if self.parent then return self.parent:IsVisible() end
+    return true
+end
 function Widget:IsMouseOver() return self.mouseOver == true end   -- set by the scenario
 
--- Position: the widget remembers its last SetPoint, and GetPoint gives it back
-function Widget:SetPoint(...) self.point = { ... } end
-function Widget:GetPoint() return unpack(self.point or {}) end
-function Widget:ClearAllPoints() self.point = nil end
-function Widget:CreateTexture() return NewWidget() end
-function Widget:CreateFontString() return NewWidget() end
+-- Position: each point is { point, relativeTo, relativePoint, x, y }
+local POINTS = {
+    TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+    BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+}
+
+-- SetPoint(point [, relativeTo [, relativePoint]] [, x, y]), like the game.
+-- Setting a point the widget already has moves it.
+function Widget:SetPoint(point, ...)
+    if not POINTS[point] then ArgError(1, "SetPoint", "unknown point " .. tostring(point)) end
+    local relativeTo, relativePoint, x, y
+    if type((...)) == "number" then
+        x, y = ...
+    else
+        relativeTo, relativePoint, x, y = ...
+        if type(relativePoint) == "number" then
+            relativePoint, x, y = nil, relativePoint, x
+        end
+    end
+    if type(relativeTo) == "string" then relativeTo = _G[relativeTo] end
+    if relativeTo ~= nil and not IsWidget(relativeTo) then
+        ArgError(2, "SetPoint", "a frame or a region expected")
+    end
+    if relativePoint ~= nil and not POINTS[relativePoint] then
+        ArgError(3, "SetPoint", "unknown point " .. tostring(relativePoint))
+    end
+    if x ~= nil then CheckNumber(x, 4, "SetPoint") end
+    if y ~= nil then CheckNumber(y, 5, "SetPoint") end
+    local anchor = { point, relativeTo or self.parent, relativePoint or point, x or 0, y or 0 }
+    for i = 1, #self.points do
+        if self.points[i][1] == point then
+            self.points[i] = anchor
+            return
+        end
+    end
+    self.points[#self.points + 1] = anchor
+end
+function Widget:GetPoint(i)
+    local anchor = self.points[i or 1]
+    if anchor then return unpack(anchor) end
+end
+function Widget:GetNumPoints() return #self.points end
+function Widget:ClearAllPoints() self.points = {} end
+function Widget:SetAllPoints(relativeTo)
+    self.points = {}
+    self:SetPoint("TOPLEFT", relativeTo or self.parent, "TOPLEFT")
+    self:SetPoint("BOTTOMRIGHT", relativeTo or self.parent, "BOTTOMRIGHT")
+end
+
+function Widget:SetSize(width, height)
+    CheckNumber(width, 1, "SetSize")
+    CheckNumber(height, 2, "SetSize")
+    self.width, self.height = width, height
+end
+function Widget:SetWidth(width) CheckNumber(width, 1, "SetWidth") self.width = width end
+function Widget:SetHeight(height) CheckNumber(height, 1, "SetHeight") self.height = height end
+
+-- Textures and texts, in a draw layer of their frame
+local LAYERS = { BACKGROUND = true, BORDER = true, ARTWORK = true, OVERLAY = true, HIGHLIGHT = true }
+
+local function CheckLayer(layer, fname)
+    if layer ~= nil and not LAYERS[layer] then
+        ArgError(2, fname, "unknown draw layer " .. tostring(layer) .. " (BACKGROUND, BORDER, ARTWORK, OVERLAY, HIGHLIGHT)")
+    end
+end
+
+-- A font object, given by its name or as it is
+local function ToFont(font, n, fname)
+    local value = font
+    if type(font) == "string" then value = _G[font] end
+    if not (IsWidget(value) and value.kind == "Font") then
+        ArgError(n, fname, "unknown font object " .. tostring(font))
+    end
+    return value
+end
+
+function Widget:CreateTexture(name, layer)
+    CheckLayer(layer, "CreateTexture")
+    local texture = NewWidget("Texture", self)
+    texture.layer = layer or "ARTWORK"
+    self.regions[#self.regions + 1] = texture
+    return texture
+end
+
+function Widget:CreateFontString(name, layer, template)
+    CheckLayer(layer, "CreateFontString")
+    local text = NewWidget("FontString", self)
+    text.layer = layer or "ARTWORK"
+    if template ~= nil then text.fontObject = ToFont(template, 3, "CreateFontString") end
+    self.regions[#self.regions + 1] = text
+    return text
+end
+
+function Widget:SetColorTexture(r, g, b, a)
+    CheckColor("SetColorTexture", r, g, b, a)
+    self.file, self.color, self.texCoord = nil, { r, g, b, a or 1 }, nil
+end
+
+-- SetTexture(file [, wrapH, wrapV]): a file path or a fileID
+function Widget:SetTexture(file, wrapH)
+    if file ~= nil and type(file) ~= "string" and type(file) ~= "number" then
+        ArgError(1, "SetTexture", "file path or fileID expected, got " .. type(file))
+    end
+    if wrapH ~= nil and type(wrapH) ~= "string" and type(wrapH) ~= "boolean" then
+        ArgError(2, "SetTexture", "wrap mode expected, got " .. type(wrapH))
+    end
+    self.file, self.color, self.texCoord = file, nil, nil
+end
+
+-- SetTexCoord(left, right, top, bottom): the part of the image to show, from 0 to 1
+function Widget:SetTexCoord(...)
+    local count = select("#", ...)
+    if count ~= 4 and count ~= 8 then ArgError(1, "SetTexCoord", "4 or 8 numbers expected, got " .. count) end
+    for i = 1, count do CheckNumber((select(i, ...)), i, "SetTexCoord") end
+    self.texCoord = { ... }
+end
+
+function Widget:SetStatusBarTexture(file)
+    if type(file) ~= "string" and type(file) ~= "number" then
+        ArgError(1, "SetStatusBarTexture", "file path or fileID expected, got " .. type(file))
+    end
+    self.barFile = file
+end
+function Widget:SetStatusBarColor(r, g, b, a)
+    CheckColor("SetStatusBarColor", r, g, b, a)
+    self.barColor = { r, g, b, a or 1 }
+end
+
+-- Fonts: font objects and texts share these methods
+function Widget:SetFont(path, size, flags)
+    if type(path) ~= "string" then ArgError(1, "SetFont", "font file expected, got " .. type(path)) end
+    CheckNumber(size, 2, "SetFont")
+    if type(flags) ~= "string" then ArgError(3, "SetFont", "flags expected: \"\" for none, or \"OUTLINE\"...") end
+    self.fontPath, self.fontSize, self.fontFlags = path, size, flags
+    return true
+end
+function Widget:SetFontObject(font) self.fontObject = ToFont(font, 1, "SetFontObject") end
+function Widget:SetNormalFontObject(font) self.fontObject = ToFont(font, 1, "SetNormalFontObject") end
+function Widget:SetTextColor(r, g, b, a)
+    CheckColor("SetTextColor", r, g, b, a)
+    self.textColor = { r, g, b, a or 1 }
+end
+function Widget:SetShadowColor(r, g, b, a)
+    CheckColor("SetShadowColor", r, g, b, a)
+    self.shadowColor = { r, g, b, a or 1 }
+end
+function Widget:SetShadowOffset(x, y)
+    CheckNumber(x, 1, "SetShadowOffset")
+    CheckNumber(y, 2, "SetShadowOffset")
+    self.shadowOffset = { x, y }
+end
+function Widget:SetJustifyH(justify)
+    if justify ~= "LEFT" and justify ~= "CENTER" and justify ~= "RIGHT" then
+        ArgError(1, "SetJustifyH", "LEFT, CENTER or RIGHT expected, got " .. tostring(justify))
+    end
+    self.justifyH = justify
+end
+function Widget:SetWordWrap(wrap) self.wordWrap = wrap and true or false end
 
 function CreateFrame(frameType, name, parent, template)
-    local frame = NewWidget()
+    local frame = NewWidget(frameType, parent)
+    if parent then parent.children[#parent.children + 1] = frame end
     if name then _G[name] = frame end   -- a named frame is also a global, like in WoW
     return frame
 end
 
-UIParent = NewWidget()
+-- CreateFont("Name"): a font object, also a global
+function CreateFont(name)
+    local font = NewWidget("Font")
+    if name then _G[name] = font end
+    return font
+end
+
+-- A few of the game's font objects
+local function GameFont(name, size, r, g, b)
+    local font = CreateFont(name)
+    font:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    font:SetTextColor(r, g, b)
+    font:SetShadowOffset(1, -1)
+    font:SetShadowColor(0, 0, 0, 1)
+end
+GameFont("GameFontNormal", 12, 1, 0.82, 0)
+GameFont("GameFontNormalSmall", 10, 1, 0.82, 0)
+GameFont("GameFontHighlight", 12, 1, 1, 1)
+GameFont("GameFontHighlightSmall", 10, 1, 1, 1)
+
+-- The screen
+UIParent = NewWidget("Frame")
+UIParent.width, UIParent.height = 1024, 768
 
 -- Slash commands: the addon puts its function in SlashCmdList.NAME
 SlashCmdList = {}
 
--- Fake timers: TickTimers() runs every ticker once, as if its interval had passed
+-- Fake timers: TickTimers() moves the clock forward by 0.25 s and runs the
+-- tickers whose time has come. The window's ticker (0.25 s) runs each time.
+local TICK = 0.25
 local tickers = {}
 C_Timer = {}
 
+local Ticker = {}
+Ticker.__index = Ticker
+function Ticker:Cancel() self.cancelled = true end
+
 function C_Timer.NewTicker(interval, callback)
-    local ticker = { interval = interval, callback = callback }
+    local ticker = setmetatable({ interval = interval, callback = callback, nextTime = now + interval }, Ticker)
     tickers[#tickers + 1] = ticker
     return ticker
 end
 
 local function TickTimers()
-    for i = 1, #tickers do
-        tickers[i].callback(tickers[i])
+    now = now + TICK
+    local list = {}   -- a copy: a ticker can start or stop others
+    for i = 1, #tickers do list[i] = tickers[i] end
+    for i = 1, #list do
+        local ticker = list[i]
+        if not ticker.cancelled and ticker.nextTime <= now then
+            ticker.nextTime = ticker.nextTime + ticker.interval
+            ticker.callback(ticker)
+        end
     end
+end
+
+-- Lets some seconds pass, 0.25 s at a time
+local function Wait(seconds)
+    for _ = 1, seconds / TICK do TickTimers() end
 end
 
 -- Sends an event to every frame that listens to it
@@ -213,21 +506,6 @@ end
 current = NewFight("Current")
 overall = NewFight("Overall")
 
--- Like the game, an argument of the wrong type is an error
-local function CheckNumber(value, n, fname)
-    if type(value) ~= "number" then
-        error(AddonLine() .. string.format("bad argument #%d to '%s' (number expected, got %s)", n, fname, type(value)), 0)
-    end
-end
-
--- A secret passed to the game's functions: the simulator refuses it. In game, the
--- documentation says these functions take secrets only from Blizzard's own code.
-local function CheckNotSecret(value, n, fname)
-    if issecretvalue(value) then
-        error(AddonLine() .. string.format("bad argument #%d to '%s' (secret value: test it with issecretvalue first)", n, fname), 0)
-    end
-end
-
 C_Spell = {}
 
 -- The name of a spell, nil for an unknown spellID
@@ -235,6 +513,13 @@ function C_Spell.GetSpellName(spellID)
     CheckNotSecret(spellID, 1, "GetSpellName")
     CheckNumber(spellID, 1, "GetSpellName")
     return SPELLS[spellID]
+end
+
+-- The icon of a spell: two values, like the game (the icon, and the icon before any change)
+function C_Spell.GetSpellTexture(spellID)
+    CheckNotSecret(spellID, 1, "GetSpellTexture")
+    CheckNumber(spellID, 1, "GetSpellTexture")
+    return SPELL_ICONS[spellID], SPELL_ICONS[spellID]
 end
 
 C_DamageMeter = {}
@@ -260,6 +545,7 @@ local function BuildSession(fight, meterType)
             sourceGUID = HideInCombat(actor.guid),
             name = HideInCombat(actor.name),
             classFilename = actor.class,
+            specIconID = SPECS[actor.name] or 0,
             totalAmount = HideInCombat(actor.total),
             amountPerSecond = HideInCombat(fight.duration > 0 and actor.total / fight.duration or 0),
             isLocalPlayer = actor.name == UnitName("player"),
@@ -415,6 +701,10 @@ local function EndFight(duration)
     FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, current.id)
 end
 
+-- The drawing of the window, in sim/window.html
+local html = dofile("sim/html.lua")
+html.Setup(TEXTURES, "sim/window.html")
+
 ----------------------------------------------------------------
 -- Load the addon like WoW does
 ----------------------------------------------------------------
@@ -478,6 +768,7 @@ local function Reload()
     Wipe(listeners)
     Wipe(tickers)
     Wipe(SlashCmdList)
+    Wipe(UIParent.children)
     ns = {}
     LoadAddon(saved)
 end
@@ -498,17 +789,22 @@ local function DumpWindow()
         local bar = window.bars[i]
         if bar.shown then
             local fill = bar.max > 0 and bar.value / bar.max or 0
-            print(string.format("  %-12s %-14s bar %3d%%", bar.left.text, bar.right.text, fill * 100))
+            local pct = bar.pct and bar.pct.text or ""
+            print(string.format("  %-12s %-14s %-6s bar %3d%%", bar.left.text, bar.right.text, pct, fill * 100))
         end
     end
 end
 
 -- Compares what the scenario got with what it expects, and counts the failures
 local failures = 0
+local function Show(value)
+    if value == "" then return '""' end   -- an empty text
+    return tostring(value)
+end
 local function Check(what, got, expected)
     if got ~= expected then
         failures = failures + 1
-        print(string.format("  FAIL %s: got %s, expected %s", what, tostring(got), tostring(expected)))
+        print(string.format("  FAIL %s: got %s, expected %s", what, Show(got), Show(expected)))
     end
 end
 
@@ -523,6 +819,42 @@ local function CheckWindow(title, firstBar, firstRight)
     if firstRight ~= nil then
         Check("first bar, right", shown and bar.right.text or nil, firstRight)
     end
+end
+
+-- Checks the % on bar i ("" = none), and that the numbers make room for it
+local function CheckPercent(i, expected)
+    local bar = MiniMeterWindow.bars[i]
+    Check("% on bar " .. i, bar and bar.pct and bar.pct.text, expected)
+    if not (bar and bar.right) then return end
+    local _, _, _, x = bar.right:GetPoint()
+    local room = x ~= nil and x < -10
+    Check("numbers of bar " .. i .. " moved left for the %", room, expected ~= "")
+end
+
+-- Checks the icon of bar i: a fileID, "class WARRIOR" (the sheet of class icons) or "grey"
+local function CheckIcon(i, expected)
+    local bar = MiniMeterWindow.bars[i]
+    local icon = bar and bar.icon
+    local got
+    if not icon then
+        got = nil
+    elseif icon.color then
+        got = "grey"
+    elseif type(icon.file) == "string" and icon.file:upper() == "INTERFACE\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES" then
+        got = "class sheet, but no class at these coordinates"
+        for class, c in pairs(CLASS_ICON_TCOORDS) do
+            local t = icon.texCoord
+            if t and t[1] == c[1] and t[2] == c[2] and t[3] == c[3] and t[4] == c[4] then got = "class " .. class end
+        end
+    else
+        got = icon.file
+    end
+    Check("icon of bar " .. i, got, expected)
+end
+
+-- Draws the window as it is now in sim/window.html
+local function Snapshot(caption)
+    html.Snapshot(caption, MiniMeterWindow)
 end
 
 -- Clicks a button of the window, then lets the window refresh
@@ -597,7 +929,30 @@ Interrupt("Friend", "WARRIOR")
 current.duration = 4   -- 4 seconds into the fight
 TickTimers()
 DumpWindow()
+Snapshot("In combat: no % (the amounts are secret)")
 CheckWindow("Damage: Current", "1. Friend", "2000 (500.0)")
+CheckPercent(1, "")
+
+print("-- the flat style")
+local bar = MiniMeterWindow.bars[1]
+Check("bar texture: plain white", tostring(bar.barFile):upper(), "INTERFACE\\BUTTONS\\WHITE8X8")
+Check("bar color with its alpha", bar.barColor and bar.barColor[4] < 1, true)
+Check("font object MiniMeterFont", MiniMeterFont ~= nil and MiniMeterFont.kind == "Font", true)
+Check("font file", MiniMeterFont and tostring(MiniMeterFont.fontPath):upper(), "FONTS\\ARIALN.TTF")
+Check("bars use MiniMeterFont", MiniMeterFont ~= nil and bar.left.fontObject == MiniMeterFont, true)
+Check("title uses MiniMeterFont", MiniMeterFont ~= nil and MiniMeterWindow.title.fontObject == MiniMeterFont, true)
+Check("names justified left", bar.left.justifyH, "LEFT")
+Check("name of bar 1 has room (anchored to the numbers)", html.Rect(bar.left).width > 30, true)
+local window = html.Rect(MiniMeterWindow)
+local barRect = html.Rect(bar)
+Check("bar 1 goes to the right edge of the window", barRect.left + barRect.width, window.left + window.width)
+if bar.icon then
+    local icon = html.Rect(bar.icon)
+    Check("icon 1 is a square as high as the bar", icon.width == barRect.height and icon.height == barRect.height, true)
+    Check("icon 1 is just left of the bar", icon.left + icon.width, barRect.left)
+end
+CheckIcon(1, "class WARRIOR")   -- Friend has no spec
+CheckIcon(2, SPECS.Tester)
 EndFight(10)
 
 -- Nothing changed in the game's meter: the window must not read it again
@@ -615,17 +970,21 @@ Click("prevButton")
 DumpWindow()
 CheckWindow("Damage: Training Dummy (1/2)", "1. Tester")
 
-print("-- > > : back to the current fight")
+print("-- > > : back to the current fight, now finished: each one's share")
 Click("nextButton")
 Click("nextButton")
 DumpWindow()
+Snapshot("After the fight: each one's share")
 CheckWindow("Damage: Current", "1. Friend")
+CheckPercent(1, "71.4%")
+CheckPercent(2, "28.6%")
 
 print("-- > > : the overall total of both fights, the second click does nothing")
 Click("nextButton")
 Click("nextButton")
 DumpWindow()
 CheckWindow("Damage: Overall", "1. Friend", "2500 (166.7)")
+CheckPercent(1, "58.1%")
 
 Wheel(1)    -- up: the fight before, the current one
 CheckWindow("Damage: Current", "1. Friend")
@@ -640,7 +999,11 @@ Slash("/mm current")
 print("-- spells: right-click on Tester's bar, the second one")
 RightClick(2)
 DumpWindow()
+Snapshot("Right-click: the spells of Tester")
 CheckWindow("Tester: Current", "1. Fireball", "500 (50.0)")
+CheckPercent(1, "62.5%")
+CheckIcon(1, SPELL_ICONS[133])
+CheckIcon(2, SPELL_ICONS[116])
 Click("prevButton")   -- the same player, in the fights before
 Click("prevButton")
 DumpWindow()
@@ -660,6 +1023,7 @@ CheckWindow("Healing: Current", "1. Healer", "1200 (120.0)")
 Slash("/mm interrupts")
 DumpWindow()
 CheckWindow("Interrupts: Current", "1. Friend", "2")
+CheckPercent(1, "66.7%")
 Slash("/mm what")   -- unknown word: the help, and the mode doesn't change
 CheckWindow("Interrupts: Current", "1. Friend")
 Slash("/mm DAMAGE")   -- capitals work too
@@ -688,6 +1052,7 @@ Damage("Tester", "MAGE", 500, 133)
 TickTimers()
 DumpWindow()
 CheckWindow("Damage: Overall", "1. Tester", "2600 (173.3)")
+CheckPercent(1, "")   -- in combat
 
 print("-- Reset: everything is emptied, back to the current fight")
 Click("resetButton")
@@ -696,11 +1061,33 @@ CheckWindow("Damage: Current", nil)
 Slash("/mm overall")
 CheckWindow("Damage: Overall", nil)   -- the total too
 Slash("/mm current")
+EndFight(8)
+
+print("-- a new fight: a spec icon, a class icon when there is no spec,")
+print("-- a grey square for a pet, and a long name stops before the numbers")
+StartFight("Onyxia")
+Damage("Tester", "MAGE", 2400, 133)
+Damage("Friend", "WARRIOR", 1800)
+Damage("Water Elemental", nil, 900, 116)   -- a pet: no class
+Damage("Healer", "PRIEST", 600, 133)
+Damage("Bartholomew-ArgentDawn", "WARRIOR", 300)
+EndFight(30)
+TickTimers()
+DumpWindow()
+Snapshot("After a fight: spec, class, pet, long name")
+CheckWindow("Damage: Current", "1. Tester", "2400 (80.0)")
+CheckPercent(1, "40.0%")
+CheckPercent(5, "5.0%")
+CheckIcon(1, SPECS.Tester)
+CheckIcon(2, "class WARRIOR")
+CheckIcon(3, "grey")
+Check("a long name stops before the numbers (2 points)", MiniMeterWindow.bars[5].left:GetNumPoints(), 2)
 
 print("-- hide, show, and the window's position")
 Slash("/mm healing")
-local window = MiniMeterWindow
-window.point = { "TOPLEFT", UIParent, "TOPLEFT", 100, -50 }   -- the player drags the window there
+window = MiniMeterWindow
+window:ClearAllPoints()   -- the player drags the window there
+window:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -50)
 window.scripts.OnDragStop(window)
 Check("position saved", MiniMeterDB.point, "TOPLEFT")
 Check("position saved, x", MiniMeterDB.x, 100)
@@ -729,4 +1116,5 @@ Slash("/mm show")
 DumpWindow()
 CheckWindow("Healing: Current", "1. Healer")
 
+print("Window drawn in sim/window.html: open it in a browser")
 print(failures == 0 and "All checks passed" or failures .. " check(s) failed")

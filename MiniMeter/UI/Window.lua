@@ -9,15 +9,32 @@ local GetAvailableCombatSessions = C_DamageMeter.GetAvailableCombatSessions
 local GetCombatSessionSourceFromType = C_DamageMeter.GetCombatSessionSourceFromType
 local GetCombatSessionSourceFromID = C_DamageMeter.GetCombatSessionSourceFromID
 local GetSpellName = C_Spell.GetSpellName
+local GetSpellTexture = C_Spell.GetSpellTexture
 local issecretvalue = issecretvalue
-local CLASS_COLORS = RAID_CLASS_COLORS
 
+local CLASS_COLORS = RAID_CLASS_COLORS
+local CLASS_ICONS = CLASS_ICON_TCOORDS or {}
 
 local WIDTH = 220				-- window width, in pixels
 local BAR_HEIGHT = 18			-- height of one bar, gap included
-local MAX_BARS = 8				-- bars shown at most
+local ICON_SIZE = BAR_HEIGHT - 1	-- the icon is a square as high as the bar
+local MAX_BARS = 10				-- bars shown at most
 local TITLE_HEIGHT = 20			-- room for the title above the bars
+local PCT_WIDTH = 38			-- room for the % on the right of a bar
+local BAR_ALPHA = 0.8			-- the bars let a bit of the background through
+local CROP = 0.08				-- icons have a border: cut 8% on each side
+local CLASS_ICON_FILE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 local REFRESH = 0.25			-- seconds between two refreshes (4 per second)
+
+
+----------------------------------------------------------------
+-- The font of every text of the window: change it here, everything follows
+----------------------------------------------------------------
+local font = CreateFont("MiniMeterFont")
+font:SetFont("Fonts\\ARIALN.TTF", 11, "")
+font:SetTextColor(1, 1, 1)
+font:SetShadowOffset(1, -1)
+font:SetShadowColor(0, 0, 0, 1)
 
 
 ----------------------------------------------------------------
@@ -43,9 +60,17 @@ end)
 -- Dark, half transparent background
 local background = window:CreateTexture(nil, "BACKGROUND")
 background:SetAllPoints()
-background:SetColorTexture(0, 0, 0, 0.6)
+background:SetColorTexture(0.03, 0.03, 0.04, 0.72)
 
-local title = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+-- The title bar: a darker strip at the top
+local titleBar = window:CreateTexture(nil, "BORDER")
+titleBar:SetPoint("TOPLEFT")
+titleBar:SetPoint("TOPRIGHT")
+titleBar:SetHeight(TITLE_HEIGHT)
+titleBar:SetColorTexture(0.08, 0.08, 0.09, 1)
+
+
+local title = window:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
 title:SetPoint("LEFT", window, "TOPLEFT", 6, -TITLE_HEIGHT / 2)
 title:SetJustifyH("LEFT")
 title:SetWordWrap(false)	-- too long: cut with "..."
@@ -62,15 +87,33 @@ local function GetBar(i)
 	local bar = bars[i]
 	if bar then return bar end
 
+	-- Two points: the bar goes from the icon to the right edge of the window
+	local top = -TITLE_HEIGHT - 1 - (i - 1) * BAR_HEIGHT
 	bar = CreateFrame("StatusBar", nil, window)
-	bar:SetSize(WIDTH - 4, BAR_HEIGHT - 2)
-	bar:SetPoint("TOPLEFT", 2, -TITLE_HEIGHT - (i - 1) * BAR_HEIGHT)
-	bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	bar:SetPoint("TOPLEFT", ICON_SIZE, top)
+	bar:SetPoint("TOPRIGHT", 0, top)
+	bar:SetHeight(ICON_SIZE)
+	bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
 
-	bar.left = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	bar.left:SetPoint("LEFT", 4, 0)
-	bar.right = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	-- What the bar doesn't fill: a faint stripe
+	local back = bar:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	back:SetColorTexture(1, 1, 1, 0.05)
+
+	-- The icon, just left of the bar: it belongs to the bar, so it hides with it
+	bar.icon = bar:CreateTexture(nil, "ARTWORK")
+	bar.icon:SetSize(ICON_SIZE, ICON_SIZE)
+	bar.icon:SetPoint("RIGHT", bar, "LEFT")
+
+	bar.pct = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
+	bar.pct:SetPoint("RIGHT", -4, 0)
+	bar.right = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
 	bar.right:SetPoint("RIGHT", -4, 0)
+	bar.left = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
+	bar.left:SetPoint("LEFT", 4, 0)
+	bar.left:SetPoint("RIGHT", bar.right, "LEFT", -4, 0)
+	bar.left:SetJustifyH("LEFT")
+	bar.left:SetWordWrap(false)
 
 	bars[i] = bar
 	return bar
@@ -130,6 +173,34 @@ local function ReadEntries()
 end
 
 
+-- The icon of a player: their spec, or else their class, or else a grey square
+-- The spec and the class are never secret: we can test them
+local function SetPlayerIcon(icon, specIconID, class)
+	local coords = CLASS_ICONS[class]
+	if specIconID and specIconID ~= 0 then
+		icon:SetTexture(specIconID)
+		icon:SetTexCoord(CROP, 1 - CROP, CROP, 1 - CROP)
+	elseif coords then
+		icon:SetTexture(CLASS_ICON_FILE)
+		icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+	else
+		icon:SetColorTexture(0.3, 0.3, 0.3)
+	end
+end
+
+
+-- The total of every entry, to compute each one's share. Returns nil in combat.
+local function SumAmounts(entries)
+	local total = 0
+	for i = 1, #entries do
+		local amount = entries[i].totalAmount
+		if issecretvalue(amount) then return nil end
+		total = total + amount
+	end
+	if total > 0 then return total end
+end
+
+
 ----------------------------------------------------------------
 -- Refresh
 ----------------------------------------------------------------
@@ -145,6 +216,7 @@ local function Refresh()
 	-- In combat, the amounts and names are secret: we pass them to the
 	-- widgets as they are, without any calculation or comparison.
 	local shown = min(#entries, MAX_BARS)
+	local total = SumAmounts(entries)
 
 	for i = 1, shown do
 		local entry = entries[i]
@@ -157,13 +229,26 @@ local function Refresh()
 			bar.right:SetFormattedText("%d", entry.totalAmount)
 		end
 
+		-- The share of the total: out of combat only
+		if total then
+			bar.pct:SetFormattedText("%.1f%%", entry.totalAmount / total * 100)
+			bar.right:SetPoint("RIGHT", -PCT_WIDTH, 0)
+		else
+			bar.pct:SetText("")
+			bar.right:SetPoint("RIGHT", -4, 0)
+		end
+
 		local class
 		if ns.sourceGUID then
 			-- A spell: its name comes from its ID, unless the game hides the ID
 			if issecretvalue(entry.spellID) then
 				bar.left:SetFormattedText("%d. ?", i)
+				bar.icon:SetColorTexture(0.3, 0.3, 0.3)
 			else
 				bar.left:SetFormattedText("%d. %s", i, GetSpellName(entry.spellID) or "?")
+				local icon = GetSpellTexture(entry.spellID)
+				bar.icon:SetTexture(icon)
+				bar.icon:SetTexCoord(CROP, 1 - CROP, CROP, 1 - CROP)
 			end
 			class = ns.sourceClass
 		else
@@ -173,14 +258,15 @@ local function Refresh()
 			bar.sourceName = entry.name
 			bar.sourceClass = entry.classFilename
 			class = entry.classFilename
+			SetPlayerIcon(bar.icon, entry.specIconID, class)
 		end
 
 		-- The class is never secret: color the bar with it
 		local color = CLASS_COLORS[class]
 		if color then
-			bar:SetStatusBarColor(color.r, color.g, color.b)
+			bar:SetStatusBarColor(color.r, color.g, color.b, BAR_ALPHA)
 		else
-			bar:SetStatusBarColor(0.5, 0.5, 0.5)	-- no class (a pet, a creature)
+			bar:SetStatusBarColor(0.5, 0.5, 0.5, BAR_ALPHA)	-- no class (a pet, a creature)
 		end
 		bar:Show()
 	end
@@ -218,12 +304,21 @@ local function Step(delta)
 end
 
 
--- A small text button
+-- A small flat button: a dark square with a text
 local function NewButton(text, width, onClick)
 	local button = CreateFrame("Button", nil, window)
-	button:SetSize(width, 16)
-	button:SetNormalFontObject("GameFontNormalSmall")			-- yellow text
-	button:SetHighlightFontObject("GameFontHighlightSmall")		-- white when the mouse is over it
+	button:SetSize(width, 14)
+
+	local back = button:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	back:SetColorTexture(0.14, 0.14, 0.16, 1)
+
+	-- The HIGHLIGHT layer of a button (over)
+	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+	highlight:SetAllPoints()
+	highlight:SetColorTexture(1, 1, 1, 0.15)
+
+	button:SetNormalFontObject(font)
 	button:SetText(text)
 	button:SetScript("OnClick", onClick)
 	return button
@@ -231,8 +326,8 @@ end
 
 
 -- Empties the game's meter: it answers with DAMAGE_METER_RESET
-local resetButton = NewButton("Reset", 34, function() C_DamageMeter.ResetAllCombatSessions() end)
-resetButton:SetPoint("RIGHT", window, "TOPRIGHT", -4, -TITLE_HEIGHT / 2)
+local resetButton = NewButton("Reset", 32, function() C_DamageMeter.ResetAllCombatSessions() end)
+resetButton:SetPoint("RIGHT", window, "TOPRIGHT", -3, -TITLE_HEIGHT / 2)
 window.resetButton = resetButton
 
 local nextButton = NewButton(">", 16, function() Step(1) end)
