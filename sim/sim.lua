@@ -585,8 +585,10 @@ local function BuildSession(fight, meterType)
         sources[i] = {
             sourceGUID = HideInCombat(actor.guid),
             name = HideInCombat(actor.name),
-            classFilename = actor.class,
-            specIconID = SPECS[actor.name] or 0,
+            -- Hidden in combat too: WoW Forever logged "attempt to compare local
+            -- 'specIconID' (a secret number value)" (v0.12, in game)
+            classFilename = actor.class and HideInCombat(actor.class),
+            specIconID = HideInCombat(SPECS[actor.name] or 0),
             totalAmount = HideInCombat(actor.total),
             amountPerSecond = HideInCombat(fight.duration > 0 and actor.total / fight.duration or 0),
             isLocalPlayer = actor.name == UnitName("player"),
@@ -1030,8 +1032,11 @@ if bar.icon then
     Check("icon 1 is a square as high as the bar", icon.width == barRect.height and icon.height == barRect.height, true)
     Check("icon 1 is just left of the bar", icon.left + icon.width, barRect.left)
 end
-CheckIcon(1, "class WARRIOR")   -- Friend has no spec
-CheckIcon(2, SPECS.Tester)
+-- In combat the class and the spec are secret: a grey square for Friend,
+-- and our own class for Tester (UnitClass knows it)
+CheckIcon(1, "grey")
+CheckIcon(2, "class MAGE")
+Check("bar 1 grey in combat (class hidden)", bar.barColor and bar.barColor[1], 0.5)
 EndFight(10)
 
 -- Nothing changed in the game's meter: the window must not read it again

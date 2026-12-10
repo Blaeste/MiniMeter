@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MiniMeter
 ## Notes: The lightest DPS meter
-## Version: 0.12
+## Version: 0.12.1
 ## SavedVariables: MiniMeterDB
 
 Core.lua

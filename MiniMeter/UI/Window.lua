@@ -94,6 +94,7 @@ local function GetBar(i)
 	bar:SetPoint("TOPRIGHT", 0, top)
 	bar:SetHeight(ICON_SIZE)
 	bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	bar:SetStatusBarColor(0.5, 0.5, 0.5, BAR_ALPHA)	-- grey until it's colored: never white text on a white bar
 
 	-- What the bar doesn't fill: a faint stripe
 	local back = bar:CreateTexture(nil, "BACKGROUND")
@@ -173,8 +174,28 @@ local function ReadEntries()
 end
 
 
--- The icon of a player: their spec, or else their class, or else a grey square
--- The spec and the class are never secret: we can test them
+-- A value the game may hide in combat: the value, or nil when it's a secret.
+-- Comparing a secret, or using it as a table key, raises a Lua error.
+local function Readable(value)
+	if issecretvalue(value) then return nil end
+	return value
+end
+
+
+-- The class of a player of the fight, nil when the game hides it.
+-- Our own class is always known: in combat our bar keeps its color.
+local function ClassOf(entry)
+	local class = Readable(entry.classFilename)
+	if not class and Readable(entry.isLocalPlayer) then
+		local _, playerClass = UnitClass("player")
+		class = playerClass
+	end
+	return class
+end
+
+
+-- The icon of a player: their spec, or else their class, or else a grey square.
+-- specIconID and class must be readable: nil when the game hides them (see Readable)
 local function SetPlayerIcon(icon, specIconID, class)
 	local coords = CLASS_ICONS[class]
 	if specIconID and specIconID ~= 0 then
@@ -252,17 +273,18 @@ local function Refresh()
 			end
 			class = ns.sourceClass
 		else
-			-- A player: the bar remembers who it is, for a right-click
+			-- A player: the bar remembers who it is, for a right-click.
+			-- In combat the game may hide their class and spec (secrets): grey, then
+			class = ClassOf(entry)
 			bar.left:SetFormattedText("%d. %s", i, entry.name)
 			bar.sourceGUID = entry.sourceGUID
 			bar.sourceName = entry.name
-			bar.sourceClass = entry.classFilename
-			class = entry.classFilename
-			SetPlayerIcon(bar.icon, entry.specIconID, class)
+			bar.sourceClass = class
+			SetPlayerIcon(bar.icon, Readable(entry.specIconID), class)
 		end
 
-		-- The class is never secret: color the bar with it
-		local color = CLASS_COLORS[class]
+		-- Color the bar with the class, when the game doesn't hide it
+		local color = class and CLASS_COLORS[class]
 		if color then
 			bar:SetStatusBarColor(color.r, color.g, color.b, BAR_ALPHA)
 		else
