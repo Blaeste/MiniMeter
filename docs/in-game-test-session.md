@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.10**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.11**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -57,7 +57,7 @@ Skip this step if the link from the first session is still there.
    - [ ] No "blocked from an action only available to the Blizzard UI" message.
    - [ ] The message `MiniMeter loaded. Hello <your name>!` shows up, with `MiniMeter` in green.
    - [ ] No message `MiniMeter: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
-   - [ ] The window shows up at the center of the screen, with the title `Damage: Current`, and the buttons `<`, `>` and `Reset` at the top right.
+   - [ ] The window shows up at the center of the screen, with the title `Damage: Current` on a dark title bar, and the buttons `<`, `>` and `Reset` at the top right.
 3. Get the real interface number:
    ```
    /run print((select(4, GetBuildInfo())))
@@ -76,7 +76,9 @@ Find a training dummy, or easy mobs if there is no dummy.
 
 1. Hit the target with melee attacks and spells for about 20 seconds.
    - [ ] During the fight, a bar shows `1. <your name>` on the left and `<damage> (<DPS>)` on the right, and the numbers go up.
-   - [ ] The bar has the color of your class.
+   - [ ] The bar has the color of your class, without a gradient.
+   - [ ] An icon sits at the left of the bar, as high as the bar. Write down what it shows: the icon of your spec, the icon of your class, a grey square, or nothing.
+   - [ ] During the fight, there is no % on the right of the bar.
 2. **If the window stays empty during the fight**, check what the game's meter holds. Out of combat, after the fight, paste:
    ```
    /run local s=C_DamageMeter.GetCombatSessionFromType(1,0) for i,c in ipairs(s.combatSources) do print(i,c.name,c.totalAmount,c.amountPerSecond) end
@@ -85,6 +87,7 @@ Find a training dummy, or easy mobs if there is no dummy.
    - Nothing: try again with `GetCombatSessionFromType(0,0)` (everything since the last reset) instead of `(1,0)`. Write down which one gives lines.
    - An error: copy it.
 3. **After the fight**, watch the window for about 30 seconds without fighting:
+   - [ ] A % shows up on the right of the bar, and the numbers move left to make room for it. Write down how long it takes. If it shows up only after you click `<` and `>`, note it: the window waits for an event of the game's meter to redraw.
    - Do the numbers stay frozen?
    - Does the DPS keep going down? ForeverMeter notes that the game keeps counting the duration of the current fight after it ends.
 4. Start a new fight.
@@ -164,7 +167,8 @@ If it went up by exactly the damage of that fight, the overall total keeps every
 ## 7. Spells of a player
 
 1. Out of combat, after a fight on the dummy, right-click your bar.
-   - [ ] The title becomes `<your name>: Current`, with one bar per spell in your class color: the spell's name on the left, its damage on the right.
+   - [ ] The title becomes `<your name>: Current`, with one bar per spell in your class color: the spell's icon, its name on the left, its damage and its % on the right.
+   - [ ] The % of your spells add up to about 100%.
    - [ ] The spells are sorted, highest first. Note it if they are not.
    - [ ] Every spell has its name. Note the spells shown as `?`.
 2. Click `<`, then `>`, then type `/mm overall`.
@@ -182,18 +186,23 @@ If it went up by exactly the damage of that fight, the overall total keeps every
    ```
    /run for i,c in ipairs(C_DamageMeter.GetCombatSessionFromType(1,0).combatSources) do print(i, issecretvalue(c.sourceGUID), c.classFilename, c.specIconID) end
    ```
-   It prints one line per player: the position, then `true` if the GUID is secret, `false` if it is readable, then the class and the spec icon. Write down the `true` or `false`. It decides how the planned graph can follow each player. An error is worth writing down too.
+   It prints one line per player: the position, then `true` if the GUID is secret, `false` if it is readable, then the class and the spec icon. Write down the `true` or `false`. It decides how the planned graph can follow each player. Write down the spec icon too: a number other than `0` is the icon the bar shows. An error is worth writing down too.
 8. In a group, if you can, out of combat: right-click another player's bar, then a pet's bar if there is one.
    - [ ] The other player's spells show up, in their class color.
    - Pet: write down what happens.
 
 ## 8. The window
 
-- [ ] The dark background covers the title and the bars.
-- [ ] The bars are stacked one under the other, inside the window.
-- [ ] Names and numbers fit in their bar and don't overlap.
+Compare the window with the drawing of the simulator: run `lua sim/sim.lua` on the school machine, and open `sim/window.html`.
+
+- [ ] The dark background covers the title and the bars, and the title bar is darker.
+- [ ] The bars are flat, in the class color, and let a bit of the background through.
+- [ ] The bars are stacked one under the other, with a 1-pixel gap, inside the window. Each icon is a square just left of its bar, and doesn't stick out of the window.
+- [ ] The texts are white, in a narrow font, with a black shadow. If they don't show up at all, the font file `Fonts\ARIALN.TTF` is missing: note it.
+- [ ] Names and numbers fit in their bar and don't overlap. A long name, like a player from another realm, is cut with `...` before the numbers.
+- [ ] Out of combat, the % of the bars are aligned on the right, and the numbers are aligned just left of them.
 - [ ] A long title, like `Interrupts: <a past fight> (1/3)`, is cut with `...` before the `<` button, and doesn't run under the buttons.
-- [ ] The text of a button turns from yellow to white when the mouse is over it.
+- [ ] The buttons are dark squares, and turn lighter while the mouse is over them.
 - [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
 - [ ] Left-click and drag moves the window, and it stops when you release the button. It works from a bar too.
 - [ ] A right-click doesn't move the window.
@@ -221,7 +230,8 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 - [ ] The other group members get their own bar, colored by their class.
 - [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
 - [ ] Players outside your group don't show up. Note it if they do.
-- Pets: do they show up as their own bar, with a gray bar? Note what you see.
+- [ ] The other players have the icon of their spec, or of their class.
+- Pets: do they show up as their own bar, with a gray bar and a grey square for the icon? Note what you see.
 - Die while your group keeps fighting: does the window keep counting the fight? Note what you see.
 
 ## Results to bring back
@@ -237,6 +247,9 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | After the fight: numbers frozen, or DPS going down | |
 | New fight starts from zero | yes / no |
 | Bar colors match the classes | yes / no |
+| Icon at the left of the bars | spec icon / class icon / grey square / nothing |
+| % hidden during a fight, shown after it | yes / no / shown only after a click |
+| Time for the % to show up after a fight | ___ s |
 | Name of a past fight in the title | |
 | `<` goes to | older fights / newer fights |
 | First `<` shows the same fight as `Damage: Current` | yes / no |
@@ -257,13 +270,15 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 | `MiniMeter.lua` in `WTF/Account/<account>/SavedVariables/` | yes / no |
 | Spells shown with a right-click, out of combat | yes / no |
 | Spells sorted, highest first | yes / no |
+| Spell icons, and their % add up to about 100% | yes / no |
 | Spells shown as `?` | none / which: ___ |
 | Window goes back to the players when a fight starts | yes / no |
 | Right-click on a bar in combat | nothing / spells open / error: ___ |
 | GUID secret in combat (`issecretvalue`) | `true` / `false` / error: ___ |
+| `specIconID` printed in step 7.7 | `0` / a number: ___ |
 | Another player's spells, a pet's spells | yes / no / not tested |
 | Bars sorted, highest first | yes / no / not tested |
-| Window layout correct (background, bars, texts, buttons) | yes / no: what is wrong |
+| Window layout correct (background, flat bars, icons, texts, %, buttons) | yes / no: what is wrong |
 | Dragging works | yes / no |
 | Total damage, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
 | DPS, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
