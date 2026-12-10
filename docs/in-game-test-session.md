@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.12**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. Since v0.12, entering a new instance shows a popup that offers to reset the meter. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.12.1**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. Since v0.12, entering a new instance shows a popup that offers to reset the meter. v0.12.1 fixes the bars of v0.12, which stayed white in combat, with no readable number: the game hides the spec and the class of the players too, and the window compared them. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -64,7 +64,7 @@ Skip this step if the link from the first session is still there.
    ```
    Write it in the results table. The `.toc` says `16001`, the number ForeverMeter uses. If the game gives another number, put it in `MiniMeter/MiniMeter.toc` in place of `16001`, then restart the game: the game reads the `.toc` only at startup.
 
-When a Lua error pops up, copy its first lines exactly (file, line number, message) into the results table, or take a screenshot. An error `unknown event` on `RegisterEvent` means one of the three `DAMAGE_METER_*` event names doesn't exist on WoW Forever: note which one.
+The game also writes every Lua error, with its stack, to `_forever_\Logs\General.log` (lines with `[E][Lua] Lua Error:`), even when `scriptErrors` is off: that is how the v0.12 bug was found. When a Lua error pops up, copy its first lines exactly (file, line number, message) into the results table, or take a screenshot. An error `unknown event` on `RegisterEvent` means one of the three `DAMAGE_METER_*` event names doesn't exist on WoW Forever: note which one.
 
 ### If the game's meter is unavailable
 
@@ -77,6 +77,7 @@ Find a training dummy, or easy mobs if there is no dummy.
 1. Hit the target with melee attacks and spells for about 20 seconds.
    - [ ] During the fight, a bar shows `1. <your name>` on the left and `<damage> (<DPS>)` on the right, and the numbers go up.
    - [ ] The bar has the color of your class, without a gradient.
+   - [ ] No Lua error `attempt to compare local 'specIconID' (a secret number value)` in `General.log`: v0.12.1 fixed it. If it comes back, copy it.
    - [ ] An icon sits at the left of the bar, as high as the bar. Write down what it shows: the icon of your spec, the icon of your class, a grey square, or nothing.
    - [ ] During the fight, there is no % on the right of the bar.
 2. **If the window stays empty during the fight**, check what the game's meter holds. Out of combat, after the fight, paste:
@@ -184,9 +185,9 @@ If it went up by exactly the damage of that fight, the overall total keeps every
    - [ ] Nothing happens, and there is no Lua error. If your spells open, note it: the game doesn't hide the GUID in combat.
 7. Still during the fight, paste this line in the chat:
    ```
-   /run for i,c in ipairs(C_DamageMeter.GetCombatSessionFromType(1,0).combatSources) do print(i, issecretvalue(c.sourceGUID), c.classFilename, c.specIconID) end
+   /run for i,c in ipairs(C_DamageMeter.GetCombatSessionFromType(1,0).combatSources) do print(i, issecretvalue(c.sourceGUID), issecretvalue(c.classFilename), issecretvalue(c.specIconID), issecretvalue(c.isLocalPlayer)) end
    ```
-   It prints one line per player: the position, then `true` if the GUID is secret, `false` if it is readable, then the class and the spec icon. Write down the `true` or `false`. It decides how the planned graph can follow each player. Write down the spec icon too: a number other than `0` is the icon the bar shows. An error is worth writing down too.
+   It prints one line per player: the position, then four `true` or `false`, for the GUID, the class, the spec icon and `isLocalPlayer`: `true` if the game hides it, `false` if it is readable. Write them down. The GUID decides how the planned graph can follow each player. In v0.12 the game logged a secret `specIconID`. Your own bar keeps your class color in combat only if `isLocalPlayer` is readable (`false`). An error is worth writing down too.
 8. In a group, if you can, out of combat: right-click another player's bar, then a pet's bar if there is one.
    - [ ] The other player's spells show up, in their class color.
    - Pet: write down what happens.
@@ -227,7 +228,7 @@ Write both numbers down. Do it again after 5 more fights: MiniMeter should stay 
 
 ## 11. In a group (if you can)
 
-- [ ] The other group members get their own bar, colored by their class.
+- [ ] The other group members get their own bar, colored by their class. In combat their bars can be grey with a grey icon, when the game hides their class: note whether they get their color back after the fight.
 - [ ] The bars are sorted, highest damage first, during the fight and after it. MiniMeter shows the players in the order the game gives them, so this checks that the game sorts them.
 - [ ] Players outside your group don't show up. Note it if they do.
 - [ ] The other players have the icon of their spec, or of their class.
@@ -299,8 +300,7 @@ Do it on your next dungeon run, or with any instance you can enter.
 | Spells shown as `?` | none / which: ___ |
 | Window goes back to the players when a fight starts | yes / no |
 | Right-click on a bar in combat | nothing / spells open / error: ___ |
-| GUID secret in combat (`issecretvalue`) | `true` / `false` / error: ___ |
-| `specIconID` printed in step 7.7 | `0` / a number: ___ |
+| Secret in combat, step 7.7 (GUID, class, spec, `isLocalPlayer`) | ___ / ___ / ___ / ___ / error: ___ |
 | Another player's spells, a pet's spells | yes / no / not tested |
 | Bars sorted, highest first | yes / no / not tested |
 | Window layout correct (background, flat bars, icons, texts, %, buttons) | yes / no: what is wrong |
