@@ -63,6 +63,7 @@ end
 local DEFAULTS = {
 	mode = "damage",
 	shown = true,
+	-- lastInstance has no default: nil until the first instance
 }
 
 
@@ -120,6 +121,37 @@ function events.PLAYER_REGEN_DISABLED()
 	ns.SetSource(nil)
 end
 
+
+-- A fight ends: the amounts are no longer secret. Redraw, for the %
+events.PLAYER_REGEN_ENABLED = MarkDirty
+
+
+-- The question asked in a new instance.
+StaticPopupDialogs.MINIMETER_RESET = {
+	text = "MiniMeter: you entered %s.\nReset the meter?",
+	button1 = YES,
+	button2 = NO,
+	OnAccept = function()
+		C_DamageMeter.ResetAllCombatSessions()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+
+-- After each loading screen: login, /reload, entering or leaving an instance.
+-- In an instance we were not in last time, offer to reset the meter, so that the
+-- overall total starts with it.
+function events.PLAYER_ENTERING_WORLD()
+	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+	if instanceType == "none" then return end
+	if instanceID == ns.db.lastInstance then return end
+	ns.db.lastInstance = instanceID
+	if #C_DamageMeter.GetAvailableCombatSessions() == 0 then return end
+	StaticPopup_Show("MINIMETER_RESET", name)
+end
 
 -- The frame that receives the events
 local frame = CreateFrame("Frame")

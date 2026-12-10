@@ -74,6 +74,35 @@ function UnitClass(unit) return "Mage", "MAGE", 8 end
 local now = 1000
 function GetTime() return now end
 
+-- Where the player is: the open world (type "none"), or an instance (EnterZone changes it)
+local zone = { name = "Elwynn Forest", type = "none", id = 0 }
+function GetInstanceInfo()
+    -- name, instanceType, difficultyID, difficultyName, maxPlayers, dynamicDifficulty,
+    -- isDynamic, instanceID, instanceGroupSize, lfgDungeonID
+    return zone.name, zone.type, 0, "", 5, 0, false, zone.id, 0, nil
+end
+
+-- The game's words for the popup buttons, in the language of the game
+YES, NO = "Yes", "No"
+
+-- Popups: the addon describes them in StaticPopupDialogs, StaticPopup_Show shows one
+StaticPopupDialogs = {}
+local popup   -- the popup shown: { which, text, dialog, data }, nil = none
+
+function StaticPopup_Show(which, textArg1, textArg2, data)
+    local dialog = StaticPopupDialogs[which]
+    if not dialog then
+        error(AddonLine() .. "StaticPopup_Show: no dialog '" .. tostring(which) .. "' in StaticPopupDialogs", 0)
+    end
+    if type(dialog.text) ~= "string" then
+        error(AddonLine() .. "StaticPopup_Show: the dialog '" .. which .. "' has no text", 0)
+    end
+    local ok, text = pcall(string.format, dialog.text, textArg1 or "", textArg2 or "")
+    if not ok then error(AddonLine() .. "StaticPopup_Show: " .. text, 0) end
+    popup = { which = which, text = text, dialog = dialog, data = data }
+    return popup
+end
+
 -- Empties a table and keeps it (WoW's table.wipe)
 function wipe(t)
     for key in pairs(t) do t[key] = nil end
@@ -184,7 +213,19 @@ local function IsWidget(value)
     return getmetatable(value) == WidgetMeta
 end
 
+-- The events the simulator sends. Like the game, registering another name is an
+-- error (in game: only the names the game knows; add a new one here)
+local EVENTS = {
+    PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true,
+    PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
+    DAMAGE_METER_COMBAT_SESSION_UPDATED = true, DAMAGE_METER_CURRENT_SESSION_UPDATED = true,
+    DAMAGE_METER_RESET = true,
+}
+
 function Widget:RegisterEvent(event)
+    if not EVENTS[event] then
+        error(AddonLine() .. "RegisterEvent: unknown event " .. tostring(event), 0)
+    end
     listeners[event] = listeners[event] or {}
     table.insert(listeners[event], self)
 end
@@ -689,8 +730,9 @@ local function StartFight(name)
     FireEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
 end
 
--- The fight ends: the game keeps it in its list, and still shows it as the current one
-local function EndFight(duration)
+-- The fight ends: the game keeps it in its list, and still shows it as the current one.
+-- quiet: the game's meter sends no event, only PLAYER_REGEN_ENABLED comes
+local function EndFight(duration, quiet)
     current.duration = duration
     overall.duration = overall.duration + duration   -- the total counts the time in combat
     current.id = nextID
@@ -698,7 +740,9 @@ local function EndFight(duration)
     past[#past + 1] = current
     inCombat = false
     FireEvent("PLAYER_REGEN_ENABLED")    -- the player leaves combat
-    FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, current.id)
+    if not quiet then
+        FireEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, current.id)
+    end
 end
 
 -- The drawing of the window, in sim/window.html
@@ -712,7 +756,8 @@ local TOC = ADDON .. "/" .. ADDON .. ".toc"
 local baseline   -- the globals that exist before the addon is loaded: the fake WoW
 
 -- Runs every file of the .toc, gives back the saved variables, then logs in
-local function LoadAddon(saved)
+-- and enters the world (reloading: after a /reload)
+local function LoadAddon(saved, reloading)
     if not baseline then
         baseline = {}
         for key in pairs(_G) do baseline[key] = true end
@@ -730,6 +775,8 @@ local function LoadAddon(saved)
         _G[name] = value
     end
     FireEvent("PLAYER_LOGIN")
+    popup = nil   -- a loading screen closes the popups
+    FireEvent("PLAYER_ENTERING_WORLD", not reloading, reloading or false)
 end
 
 -- The names listed after "## SavedVariables:" in the .toc
@@ -769,8 +816,9 @@ local function Reload()
     Wipe(tickers)
     Wipe(SlashCmdList)
     Wipe(UIParent.children)
+    Wipe(StaticPopupDialogs)
     ns = {}
-    LoadAddon(saved)
+    LoadAddon(saved, true)
 end
 
 ----------------------------------------------------------------
@@ -888,6 +936,36 @@ local function RightClick(i)
     TickTimers()
 end
 
+-- The player goes into a zone (type "none" = the open world, else an instance):
+-- a loading screen, then PLAYER_ENTERING_WORLD
+local function EnterZone(name, zoneType, id)
+    print("-- enters " .. name)
+    zone = { name = name, type = zoneType, id = id }
+    popup = nil   -- a loading screen closes the popups
+    FireEvent("PLAYER_ENTERING_WORLD", false, false)
+    TickTimers()
+end
+
+-- The name of the popup shown, nil if there is none
+local function PopupShown()
+    return popup and popup.which
+end
+
+-- Clicks a button of the popup shown ("button1" or "button2"), then lets the window refresh
+local function ClickPopup(button)
+    if not popup then
+        Check("a popup to click", nil, "MINIMETER_RESET")
+        return
+    end
+    local dialog, data = popup.dialog, popup.data
+    print("-- popup: click " .. tostring(dialog[button]))
+    popup = nil
+    local handler = dialog.OnCancel
+    if button == "button1" then handler = dialog.OnAccept end
+    if handler then handler(nil, data) end
+    TickTimers()
+end
+
 -- Types a slash command like "/mm healing", then lets the window refresh.
 -- The game finds the command in the SLASH_NAME1, SLASH_NAME2... globals,
 -- and calls SlashCmdList.NAME with the rest of the line.
@@ -910,6 +988,7 @@ end
 LoadAddon()
 Check("first session: mode saved", MiniMeterDB.mode, "damage")
 Check("first session: shown saved", MiniMeterDB.shown, true)
+Check("no popup at login, in the open world", PopupShown(), nil)
 
 -- Fight 1, then fight 2: in combat, the window only gets secret values
 StartFight("Training Dummy")
@@ -1115,6 +1194,50 @@ Check("after /reload: position", string.format("%s %s %d %d", tostring(point), t
 Slash("/mm show")
 DumpWindow()
 CheckWindow("Healing: Current", "1. Healer")
+
+print("-- a new instance: MiniMeter offers to reset the meter, No keeps everything")
+Slash("/mm damage")
+EnterZone("The Deadmines", "party", 36)
+Check("popup in a new instance", PopupShown(), "MINIMETER_RESET")
+Check("popup text", popup and popup.text, "MiniMeter: you entered The Deadmines.\nReset the meter?")
+Check("popup buttons", popup and tostring(popup.dialog.button1) .. "/" .. tostring(popup.dialog.button2), "Yes/No")
+Check("instance saved", MiniMeterDB.lastInstance, 36)
+ClickPopup("button2")
+CheckWindow("Damage: Current", "1. Tester")
+
+print("-- /reload in the same instance: no question")
+Reload()
+Check("no popup after /reload in the same instance", PopupShown(), nil)
+
+print("-- out to the open world, then back in the same instance: no question")
+EnterZone("Westfall", "none", 0)
+Check("no popup in the open world", PopupShown(), nil)
+EnterZone("The Deadmines", "party", 36)
+Check("no popup back in the same instance", PopupShown(), nil)
+
+print("-- another instance: Yes empties the meter")
+EnterZone("Wailing Caverns", "party", 43)
+Check("popup in another instance", PopupShown(), "MINIMETER_RESET")
+ClickPopup("button1")
+CheckWindow("Damage: Current", nil)
+Check("instance saved", MiniMeterDB.lastInstance, 43)
+
+print("-- a fight ends and the game's meter sends no event: the % shows up anyway")
+StartFight("Mutanus")
+Damage("Tester", "MAGE", 300, 133)
+Damage("Friend", "WARRIOR", 100)
+TickTimers()
+CheckPercent(1, "")
+EndFight(10, true)
+TickTimers()
+DumpWindow()
+CheckPercent(1, "75.0%")
+
+print("-- a new instance with an empty meter: nothing to reset, no question")
+Click("resetButton")
+EnterZone("Shadowfang Keep", "party", 33)
+Check("no popup with an empty meter", PopupShown(), nil)
+Check("instance saved without the question", MiniMeterDB.lastInstance, 33)
 
 print("Window drawn in sim/window.html: open it in a browser")
 print(failures == 0 and "All checks passed" or failures .. " check(s) failed")
