@@ -2,6 +2,8 @@
 
 A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **WoW Forever** (Lua 5.1).
 
+**Download:** [MiniMeter Forever on CurseForge](https://www.curseforge.com/wow/addons/minimeter-forever)
+
 WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can no longer read the combat log. MiniMeter shows the numbers of the **game's own meter** (`C_DamageMeter`) instead: the game adds up the damage, MiniMeter displays it. The goal is a small footprint: it reads the game's meter only when it changed, at most 4 times per second.
 
 ## Status
