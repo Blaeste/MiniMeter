@@ -2,7 +2,7 @@
 
 local addonName, ns = ...
 
-local LOGO = "Interface\\AddOns\\MiniMeter\\Logo"	-- Logo.tga, 64 x 64 (the game adds .tga itself)
+local LOGO = "Interface\\AddOns\\MiniMeterForever\\Logo"	-- Logo.tga, 64 x 64 (the game adds .tga itself)
 local DEFAULT_ANGLE = 200		-- where the button sits the first time, in degrees (0 = right, 90 = top)
 
 

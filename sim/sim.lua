@@ -1,7 +1,7 @@
 -- sim.lua: a fake WoW to run the addon outside the game
 -- Usage (from ~/Desktop/Addon): lua sim/sim.lua
 
-local ADDON = "MiniMeter"
+local ADDON = "MiniMeterForever"
 local ns = {}   -- the private table WoW gives to the addon
 
 ----------------------------------------------------------------

@@ -43,7 +43,7 @@ Skip this step if the link from the first session is still there.
      ln -s "<clone folder>/MiniMeter/MiniMeter" "<WoW folder>/<Forever folder>/Interface/AddOns/MiniMeter"
      ```
 
-   The repository folder holds `README.md`, `sim/` and the addon folder `MiniMeter/`. Link the addon folder `MiniMeter/MiniMeter`, not the repository itself: WoW only loads a folder that contains `MiniMeter.toc` directly.
+   The repository folder holds `README.md`, `sim/` and the addon folder `MiniMeterForever/`. Link the addon folder `MiniMeterForever/MiniMeterForever`, not the repository itself: WoW only loads a folder that contains `MiniMeterForever.toc` directly.
 
 ## 3. First launch
 
@@ -62,7 +62,7 @@ Skip this step if the link from the first session is still there.
    ```
    /run print((select(4, GetBuildInfo())))
    ```
-   Write it in the results table. The `.toc` says `16001`, the number ForeverMeter uses. If the game gives another number, put it in `MiniMeter/MiniMeter.toc` in place of `16001`, then restart the game: the game reads the `.toc` only at startup.
+   Write it in the results table. The `.toc` says `16001`, the number ForeverMeter uses. If the game gives another number, put it in `MiniMeterForever/MiniMeterForever.toc` in place of `16001`, then restart the game: the game reads the `.toc` only at startup.
 
 The game also writes every Lua error, with its stack, to `_forever_\Logs\General.log` (lines with `[E][Lua] Lua Error:`), even when `scriptErrors` is off: that is how the v0.12 bug was found. When a Lua error pops up, copy its first lines exactly (file, line number, message) into the results table, or take a screenshot. An error `unknown event` on `RegisterEvent` means one of the three `DAMAGE_METER_*` event names doesn't exist on WoW Forever: note which one.
 
@@ -232,7 +232,7 @@ Do one fight of about 30 seconds on a single target. Then compare your total dam
 Out of combat, after a few fights, paste:
 
 ```
-/run UpdateAddOnMemoryUsage() for _,a in ipairs({"MiniMeter","ForeverMeter"}) do print(a, format("%.0f KB", GetAddOnMemoryUsage(a))) end
+/run UpdateAddOnMemoryUsage() for _,a in ipairs({"MiniMeterForever","ForeverMeter"}) do print(a, format("%.0f KB", GetAddOnMemoryUsage(a))) end
 ```
 
 Write both numbers down. Do it again after 5 more fights: MiniMeter should stay about the same. An addon that is not installed shows 0.
@@ -339,7 +339,7 @@ Do it on your next dungeon run, or with any instance you can enter.
 If you changed the interface number in the `.toc`, commit it from that machine:
 
 ```sh
-git add MiniMeter/MiniMeter.toc
+git add MiniMeterForever/MiniMeterForever.toc
 git commit -m 'fix(toc): set the WoW Forever interface number'
 git push
 ```
