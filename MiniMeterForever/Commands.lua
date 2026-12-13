@@ -37,11 +37,40 @@ function commands.minimap()
 end
 
 
+-- The dark glow around the text: "/mm glow 3" sets a level, "/mm glow" goes to the next one
+function commands.glow(arg)
+	local level = tonumber(arg)
+	if level then
+		level = math.max(0, math.min(ns.GLOW_MAX, math.floor(level)))
+	else
+		level = ((ns.db.glow or ns.GLOW_DEFAULT) + 1) % (ns.GLOW_MAX + 1)
+	end
+	ns.db.glow = level
+	ns.SetGlow(level)
+	print("|cff33ff99" .. addonName .. "|r: text glow " .. level .. "/" .. ns.GLOW_MAX)
+end
+
+
+-- The size of the whole window, texts included: "/mm scale 130" sets 130%,
+-- "/mm scale" alone tells the current size
+function commands.scale(arg)
+	local percent = tonumber((arg:gsub("%%", "")))
+	if percent then
+		percent = ns.SetScale(percent)
+	else
+		percent = ns.db.scale
+	end
+	print("|cff33ff99" .. addonName .. "|r: window size " .. percent .. "% (/mm scale " .. ns.SCALE_MIN .. " to " .. ns.SCALE_MAX .. ", or Ctrl + mouse wheel over the window)")
+end
+
+
 function commands.help()
 	print("|cff33ff99" .. addonName .. "|r commands:")
 	print("  /mm - show or hide the window")
 	print("  /mm show, hide, reset, help")
 	print("  /mm minimap - show or hide the minimap button")
+	print("  /mm glow 0-" .. ns.GLOW_MAX .. " - the dark glow around the text (" .. ns.GLOW_DEFAULT .. " by default); /mm glow alone: the next level")
+	print("  /mm scale " .. ns.SCALE_MIN .. "-" .. ns.SCALE_MAX .. " - the size of the whole window, texts included (" .. ns.SCALE_DEFAULT .. " by default); or Ctrl + mouse wheel over the window")
 	print("  /mm current, overall - the current fight, or everything since the last reset")
 	print("  Right-click a player's bar: their spells. Right-click again: back to the players")
 	local keys = {}
@@ -58,11 +87,11 @@ SLASH_MINIMETER1 = "/mm"
 SLASH_MINIMETER2 = "/minimeter"
 
 SlashCmdList.MINIMETER = function(text)
-	local word = text:lower():match("%S+")		-- the first word, nil if there is none
+	local word, arg = text:lower():match("^%s*(%S+)%s*(%S*)")	-- the first word, nil if there is none, and the next one
 	if not word then
 		ns.SetShown(not ns.db.shown)
 	elseif commands[word] then
-		commands[word]()
+		commands[word](arg)
 	elseif not ns.SetMode(word) then
 		commands.help()
 	end

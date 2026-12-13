@@ -44,22 +44,10 @@ border:SetSize(53, 53)
 border:SetPoint("TOPLEFT")
 
 
--- The mode after the current one, back to the first after the last
-local function NextMode()
-	for i = 1, #ns.MODES do
-		if ns.MODES[i] == ns.mode then
-			local after = ns.MODES[i + 1] or ns.MODES[1]
-			ns.SetMode(after.key)
-			return
-		end
-	end
-end
-
-
 -- Left-click: show or hide the window. Right-click: the next mode (Damage, Healing...)
 button:SetScript("OnClick", function(self, mouseButton)
 	if mouseButton == "RightButton" then
-		NextMode()
+		ns.NextMode()
 	else
 		ns.SetShown(not ns.db.shown)
 	end

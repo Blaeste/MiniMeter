@@ -8,22 +8,22 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.14.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
+**v0.20.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
-The window is flat: plain bars in the class color, a dark title bar, a narrow font with a black shadow. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
+The window is flat: plain bars in the class color, a dark title bar, a narrow font with a dark glow, so the text stands out on any bar color. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
 
 A round button with MiniMeter's logo sits on the edge of the minimap: left-click shows or hides the window, right-click shows the next mode, and dragging moves it around the map. The logo also shows in the game's addon list and in the addon compartment under the minimap.
 
 When you enter an instance you were not in last time (a dungeon, a raid, a battleground), and the game's meter holds fights, a popup asks whether to reset it, so that the overall total starts with the instance. It doesn't ask again after a `/reload`, or when you come back into the same instance after dying.
 
-The buttons of the title bar browse the fights: `<` goes to the fight before, `>` to the fight after, up to the current one, then to the overall total of every fight since the last reset. The mouse wheel over the window does the same: up goes to older fights. The title shows what is counted and which fight: `Damage: Current`, `Damage: Overall`, or the name of a past fight with its position, like `Damage: Hogger (2/3)`. `Reset` empties the game's meter.
+`Mode` goes to the next thing to count, and its tooltip names it. The other buttons of the title bar browse the fights: `<` goes to the fight before, `>` to the fight after, up to the current one, then to the overall total of every fight since the last reset. The mouse wheel over the window does the same: up goes to older fights. The title shows what is counted and which fight: `Damage: Current`, `Damage: Overall`, or the name of a past fight with its position, like `Damage: Hogger (2/3)`. `Reset` empties the game's meter.
 
 A right-click on a player's bar shows their spells, like `Tester: Current` with one bar per spell. Another right-click goes back to the players. The spells are shown out of combat: when a fight starts, the window goes back to the players.
 
 The `/mm` command shows or hides the window and chooses what it shows (see [Commands](#commands)). These choices, and where the window was dragged, are saved between sessions.
 
 ```
-Damage: Current             < > Reset
+Damage: Current        Mode < > Reset
 [Wa] 1. Friend   1900 (190.0)  65.5%
 [Fr] 2. Tester   1000 (100.0)  34.5%
 ```
@@ -55,6 +55,8 @@ Reload after editing a `.lua` file: `/reload`. Adding a file or editing the `.to
 | `/mm current`, `/mm overall` | Shows the current fight, or the overall total since the last reset |
 | `/mm damage`, `healing`, `absorbs`, `interrupts`, `dispels`, `taken` | Chooses what the window shows |
 | `/mm minimap` | Shows or hides the minimap button |
+| `/mm scale 50-250` | Sets the size of the whole window in %, texts included (100 by default). `Ctrl` + mouse wheel over the window does the same |
+| `/mm glow 0-4` | Sets the dark glow around the text (2 by default). `/mm glow` alone goes to the next level |
 | `/mm help` | Lists the commands. Any unknown word does the same. |
 
 `/minimeter` works too, in case another addon already uses `/mm`. Capitals don't matter. Interrupts and dispels are shown as a count, without the amount per second.
@@ -158,7 +160,7 @@ In combat, the GUID can be secret, and the documentation says these functions ta
 
 The look is built from plain textures, without any image of the game except the icons:
 
-- **Font**: `CreateFont("MiniMeterFont")` makes a font object, Arial Narrow (`Fonts\ARIALN.TTF`, shipped with the game) at 11 pixels, white with a black shadow. Every text of the window uses it, the buttons too.
+- **Font**: `CreateFont("MiniMeterFont")` makes a font object, Arial Narrow (`Fonts\ARIALN.TTF`, shipped with the game) at 11 pixels, white with a dark glow: an outline and a drop shadow, set by `ns.SetGlow`. Every text of the window uses it, the buttons too.
 - **Bars**: the status bar texture is `Interface\Buttons\WHITE8X8`, a plain white square, tinted with the class color at 80% opacity. What the bar doesn't fill is a faint white stripe. Each bar has two points: it goes from the icon to the right edge of the window, so its width follows the window.
 - **Title bar and buttons**: color textures (`SetColorTexture`). A button has a texture in the `HIGHLIGHT` layer, which the game shows only while the mouse is over it.
 
@@ -261,6 +263,10 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.12.1 Fix: no bars in combat, because the game hides the spec and class (secret values)
 - [x] v0.13 Logo, minimap button and addon compartment
 - [x] v0.14 Offer the reset again for a new run of the same dungeon (after a reset, or 5 minutes away)
+- [x] v0.15 Renamed MiniMeter Forever
+- [x] v0.16 Mode button, thousands separators on the totals
+- [x] v0.19 Dark glow around the text, with an adjustable strength
+- [x] v0.20 Adjustable size of the whole window, texts included
 - [ ] Tooltip on mouse over: the spells and targets of a player
 - [ ] Combat timer, and a live graph of your damage over time
 - [ ] One curve per player on the graph
@@ -270,7 +276,8 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 
 - The fight shown is not saved: after a `/reload`, the window is back on the current fight.
 - The spells of a player are shown out of combat only.
-- The size of the window and the number of bars (10) are fixed.
+- The number of bars (10) is fixed.
+- The simulator in `sim/` has not been updated since v0.15: it doesn't know the game functions used by the Mode button's tooltip, the thousands separators, the glow and the window size.
 - The share in % is hidden in combat: the game hides the amounts, so they can't be divided.
 - In combat, the game can hide the class and spec of the players: their bars are grey, with a grey icon, until the window redraws out of combat. Your own bar keeps the icon and color of your class.
 - `Reset` and `/mm reset` empty the game's meter at once, without asking for confirmation.

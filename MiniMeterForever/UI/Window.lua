@@ -31,10 +31,31 @@ local REFRESH = 0.25			-- seconds between two refreshes (4 per second)
 -- The font of every text of the window: change it here, everything follows
 ----------------------------------------------------------------
 local font = CreateFont("MiniMeterFont")
-font:SetFont("Fonts\\ARIALN.TTF", 11, "")
 font:SetTextColor(1, 1, 1)
-font:SetShadowOffset(1, -1)
-font:SetShadowColor(0, 0, 0, 1)
+
+-- The dark glow around the text, from 0 (none) to 4 (strongest).
+-- OUTLINE draws a black edge all around each letter, like an outer glow;
+-- the drop shadow under it adds depth. Each level: outline, shadow offset, shadow opacity.
+local GLOWS = {
+	[0] = { "",             0,   0   },	-- plain text
+	[1] = { "",             1,   1   },	-- a drop shadow only
+	[2] = { "OUTLINE",      1,   0.6 },	-- thin outline + soft shadow (default)
+	[3] = { "OUTLINE",      1.5, 1   },	-- thin outline + strong shadow
+	[4] = { "THICKOUTLINE", 1.5, 1   },	-- thick outline + strong shadow
+}
+ns.GLOW_MAX = #GLOWS
+ns.GLOW_DEFAULT = 2
+
+-- Sets the glow of every text of the window (they all use this font)
+function ns.SetGlow(level)
+	local glow = GLOWS[level] or GLOWS[ns.GLOW_DEFAULT]
+	font:SetFont("Fonts\\ARIALN.TTF", 11, glow[1])
+	font:SetShadowOffset(glow[2], -glow[2])
+	font:SetShadowColor(0, 0, 0, glow[3])
+	-- The letters changed width: the texts measure themselves again
+	if ns.RelayoutTexts then ns.RelayoutTexts() end
+end
+ns.SetGlow(ns.GLOW_DEFAULT)	-- until the settings are loaded
 
 
 ----------------------------------------------------------------
@@ -106,10 +127,13 @@ local function GetBar(i)
 	bar.icon:SetSize(ICON_SIZE, ICON_SIZE)
 	bar.icon:SetPoint("RIGHT", bar, "LEFT")
 
+	-- Never on two lines: one line per bar, whatever the glow
 	bar.pct = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
 	bar.pct:SetPoint("RIGHT", -4, 0)
+	bar.pct:SetWordWrap(false)
 	bar.right = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
 	bar.right:SetPoint("RIGHT", -4, 0)
+	bar.right:SetWordWrap(false)
 	bar.left = bar:CreateFontString(nil, "OVERLAY", "MiniMeterFont")
 	bar.left:SetPoint("LEFT", 4, 0)
 	bar.left:SetPoint("RIGHT", bar.right, "LEFT", -4, 0)
@@ -222,6 +246,20 @@ local function SumAmounts(entries)
 end
 
 
+-- A total with thousands separators (1,234,567, or 1 234 567 on a French client).
+-- Returns nil when the game hides the amount (a secret, in combat) and the game's
+-- BreakUpLargeNumbers refuses it: the caller then writes plain digits.
+local floor = math.floor
+local BreakUpLargeNumbers = BreakUpLargeNumbers
+local function Separated(amount)
+	if not issecretvalue(amount) then
+		return BreakUpLargeNumbers(floor(amount + 0.5))
+	end
+	local ok, text = pcall(BreakUpLargeNumbers, amount)
+	if ok then return text end
+end
+
+
 ----------------------------------------------------------------
 -- Refresh
 ----------------------------------------------------------------
@@ -244,8 +282,15 @@ local function Refresh()
 		local bar = GetBar(i)
 		bar:SetMinMaxValues(0, maxAmount or 0)	-- the highest fills the bar
 		bar:SetValue(entry.totalAmount)
+		local amount = Separated(entry.totalAmount)
 		if ns.mode.perSecond then
-			bar.right:SetFormattedText("%d (%.1f)", entry.totalAmount, entry.amountPerSecond)
+			if amount then
+				bar.right:SetFormattedText("%s (%.1f)", amount, entry.amountPerSecond)
+			else
+				bar.right:SetFormattedText("%d (%.1f)", entry.totalAmount, entry.amountPerSecond)
+			end
+		elseif amount then
+			bar.right:SetText(amount)
 		else
 			bar.right:SetFormattedText("%d", entry.totalAmount)
 		end
@@ -326,10 +371,24 @@ local function Step(delta)
 end
 
 
+local buttons = {}		-- every button of the title bar, to resize them when the glow changes
+
+-- Fits a button to its text: never narrower than its minimum width,
+-- wider when a thick glow makes the letters wider (else the text breaks on two lines)
+local function FitButton(button)
+	local text = button:GetFontString()
+	text:SetText("")				-- forget the width measured with the old glow
+	text:SetText(button.label)
+	button:SetWidth(math.max(button.minWidth, math.ceil(text:GetStringWidth()) + 6))
+end
+
+
 -- A small flat button: a dark square with a text
 local function NewButton(text, width, onClick)
 	local button = CreateFrame("Button", nil, window)
 	button:SetSize(width, 14)
+	button.label, button.minWidth = text, width
+	buttons[#buttons + 1] = button
 
 	local back = button:CreateTexture(nil, "BACKGROUND")
 	back:SetAllPoints()
@@ -342,8 +401,26 @@ local function NewButton(text, width, onClick)
 
 	button:SetNormalFontObject(font)
 	button:SetText(text)
+	button:GetFontString():SetWordWrap(false)
 	button:SetScript("OnClick", onClick)
 	return button
+end
+
+
+-- After a glow change: the buttons fit their text again, and the bars and
+-- the title are rewritten at the next refresh, measured with the new letters
+function ns.RelayoutTexts()
+	for i = 1, #buttons do
+		FitButton(buttons[i])
+	end
+	for i = 1, #bars do
+		local bar = bars[i]
+		bar.left:SetText("")
+		bar.right:SetText("")
+		bar.pct:SetText("")
+	end
+	title:SetText("")
+	ns.dirty = true
 end
 
 
@@ -360,16 +437,67 @@ local prevButton = NewButton("<", 16, function() Step(-1) end)
 prevButton:SetPoint("RIGHT", nextButton, "LEFT", -2, 0)
 window.prevButton = prevButton
 
+-- Left of the arrows: cycles through the modes (Damage, Healing, Absorbs...).
+-- Hover: the tooltip names the mode a click goes to.
+local function ShowModeTooltip(self)
+	local after
+	for i = 1, #ns.MODES do
+		if ns.MODES[i] == ns.mode then after = ns.MODES[i + 1] or ns.MODES[1] end
+	end
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine("Showing: " .. ns.mode.label, 1, 0.82, 0)
+	if after then GameTooltip:AddLine("Click: " .. after.label, 1, 1, 1) end
+	GameTooltip:Show()
+end
 
--- The mouse wheel over the window browses the fights too: up = older, down = newer
+local modeButton = NewButton("Mode", 30, function(self)
+	ns.NextMode()
+	ShowModeTooltip(self)		-- the tooltip follows the new mode
+end)
+modeButton:SetPoint("RIGHT", prevButton, "LEFT", -2, 0)
+modeButton:SetScript("OnEnter", ShowModeTooltip)
+modeButton:SetScript("OnLeave", GameTooltip_Hide)
+window.modeButton = modeButton
+
+
+-- The size of the whole window, in %: bars, icons, buttons and texts together
+ns.SCALE_MIN, ns.SCALE_MAX, ns.SCALE_DEFAULT = 50, 250, 100
+local SCALE_STEP = 5			-- one notch of Ctrl + mouse wheel
+
+-- Sets the size, remembers it, and returns the size really set (kept within the limits)
+function ns.SetScale(percent)
+	percent = math.max(ns.SCALE_MIN, min(ns.SCALE_MAX, math.floor(percent + 0.5)))
+	-- The gap to the screen is counted in the window's own scale:
+	-- convert it, or the window would move when its size changes
+	local ratio = window:GetScale() / (percent / 100)
+	local point, _, relativePoint, x, y = window:GetPoint()
+	x, y = x * ratio, y * ratio
+	window:SetScale(percent / 100)
+	window:ClearAllPoints()
+	window:SetPoint(point, UIParent, relativePoint, x, y)
+
+	local db = ns.db
+	db.scale = percent
+	db.point, db.relativePoint, db.x, db.y = point, relativePoint, x, y
+	ns.RelayoutTexts()		-- the letters are drawn at another size: measure them again
+	return percent
+end
+
+
+-- The mouse wheel over the window browses the fights too: up = older, down = newer.
+-- With Ctrl held, it changes the size of the window: up = bigger, down = smaller
 window:EnableMouseWheel(true)
 window:SetScript("OnMouseWheel", function(self, delta)
+	if IsControlKeyDown() then
+		ns.SetScale(ns.db.scale + delta * SCALE_STEP)
+		return
+	end
 	Step(-delta)	-- delta = 1 when the wheel turns up, -1 when it turns down
 end)
 
 
--- The title stops before the arrows: a long name is cut
-title:SetPoint("RIGHT", prevButton, "LEFT", -4, 0)
+-- The title stops before the Mode button: a long name is cut
+title:SetPoint("RIGHT", modeButton, "LEFT", -4, 0)
 
 
 ----------------------------------------------------------------
@@ -401,6 +529,8 @@ end)
 -- Puts the window back where it was, shown or hidden (at login, once the settings are loaded)
 function ns.RestoreWindow()
 	local db = ns.db
+	window:SetScale(db.scale / 100)		-- before the position, saved in this scale
+	ns.SetGlow(db.glow)
 	if db.point then
 		window:ClearAllPoints()
 		window:SetPoint(db.point, UIParent, db.relativePoint, db.x, db.y)

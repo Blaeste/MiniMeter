@@ -45,6 +45,19 @@ function ns.SetMode(key)
 end
 
 
+-- The mode after the current one, back to the first after the last.
+-- Used by the window's Mode button and the minimap button's right-click.
+function ns.NextMode()
+	for i = 1, #ns.MODES do
+		if ns.MODES[i] == ns.mode then
+			local after = ns.MODES[i + 1] or ns.MODES[1]
+			ns.SetMode(after.key)
+			return
+		end
+	end
+end
+
+
 -- Shows a fight: a sessionID, nil = the current fight, ns.OVERALL = the overall total
 function ns.SetView(view)
 	ns.view = view
@@ -63,6 +76,8 @@ end
 local DEFAULTS = {
 	mode = "damage",
 	shown = true,
+	glow = 2,			-- the dark glow around the text, 0 to 4 (see ns.SetGlow)
+	scale = 100,		-- the size of the whole window, in % (see ns.SetScale)
 	-- lastInstance has no default: nil until the first instance
 }
 
