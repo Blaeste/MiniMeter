@@ -15,7 +15,7 @@ local issecretvalue = issecretvalue
 local CLASS_COLORS = RAID_CLASS_COLORS
 local CLASS_ICONS = CLASS_ICON_TCOORDS or {}
 
-local WIDTH = 220				-- window width, in pixels
+local WIDTH = 260				-- window width, in pixels
 local BAR_HEIGHT = 18			-- height of one bar, gap included
 local ICON_SIZE = BAR_HEIGHT - 1	-- the icon is a square as high as the bar
 local MAX_BARS = 10				-- bars shown at most
@@ -407,8 +407,8 @@ local function NewButton(text, width, onClick)
 end
 
 
--- After a glow change: the buttons fit their text again, and the bars and
--- the title are rewritten at the next refresh, measured with the new letters
+-- After a glow or size change: the buttons fit their text again, and the bars and
+-- the title are rewritten at once, measured with the new letters
 function ns.RelayoutTexts()
 	for i = 1, #buttons do
 		FitButton(buttons[i])
@@ -421,6 +421,7 @@ function ns.RelayoutTexts()
 	end
 	title:SetText("")
 	ns.dirty = true
+	Refresh()		-- now: waiting for the ticker would leave the texts empty for a moment
 end
 
 
@@ -529,6 +530,7 @@ end)
 -- Puts the window back where it was, shown or hidden (at login, once the settings are loaded)
 function ns.RestoreWindow()
 	local db = ns.db
+	window:Hide()		-- nothing is drawn, and the game's meter not read, until everything is in place
 	window:SetScale(db.scale / 100)		-- before the position, saved in this scale
 	ns.SetGlow(db.glow)
 	if db.point then

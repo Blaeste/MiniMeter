@@ -1085,6 +1085,7 @@ LoadAddon()
 Check("first session: mode saved", MiniMeterDB.mode, "damage")
 Check("first session: shown saved", MiniMeterDB.shown, true)
 Check("no popup at login, in the open world", PopupShown(), nil)
+Check("the meter is not read during the login", reads, 0)
 
 -- Fight 1, then fight 2: in combat, the window only gets secret values
 StartFight("Training Dummy")
@@ -1439,6 +1440,16 @@ ctrlDown = false
 Check("Ctrl + wheel up: 5% bigger", MiniMeterDB.scale, 55)
 CheckWindow("Damage: Current", "1. Tester")   -- and not another fight
 Check("still at the same place", Gap(), gap)
+
+print("-- a size or glow change rewrites the texts at once, without waiting for the ticker")
+ctrlDown = true
+window.scripts.OnMouseWheel(window, 1)
+ctrlDown = false
+CheckWindow("Damage: Current", "1. Tester", "1,234,568 (123456.8)")
+SlashCmdList.MINIMETER("glow 4")
+CheckWindow("Damage: Current", "1. Tester", "1,234,568 (123456.8)")
+SlashCmdList.MINIMETER("glow 3")
+SlashCmdList.MINIMETER("scale 55")
 Reload()
 window = MiniMeterWindow
 Check("after /reload: size", window:GetScale(), 0.55)
@@ -1453,6 +1464,11 @@ Reload()
 window = MiniMeterWindow
 Check("default glow", MiniMeterDB.glow, 2)
 Check("default size", window:GetScale(), 1)
+TickTimers()
+window.title:SetText("Damage: Training Dummy (1/2)")
+Check("the name of a past fight fits in the title", html.Rect(window.title).width >= window.title:GetStringWidth(), true)
+ns.dirty = true
+TickTimers()
 
 print("-- the minimap button: clicks, tooltip, drag")
 local mini = MiniMeterMinimapButton
