@@ -8,7 +8,7 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.21.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
+**v0.21.1.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
 The window is flat: plain bars in the class color, a dark title bar, a narrow font with a dark glow, so the text stands out on any bar color. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
 
@@ -38,7 +38,7 @@ Versions up to v0.5 read the combat log (`COMBAT_LOG_EVENT_UNFILTERED`). On WoW 
 2. Download `MiniMeterForever-<version>.zip` from the [Releases](https://github.com/Blaeste/MiniMeter/releases) page and extract it into that folder. You get `Interface/AddOns/MiniMeterForever/MiniMeterForever.toc`. Or, from a clone of this repository, copy the `MiniMeterForever/` folder into it, or link it so your edits are live:
 
    ```sh
-   ln -s "$PWD/MiniMeter" "<WoW folder>/<game version folder>/Interface/AddOns/MiniMeter"
+   ln -s "$PWD/MiniMeterForever" "<WoW folder>/<game version folder>/Interface/AddOns/MiniMeterForever"
    ```
 
 3. Start the game. On the character screen, open **AddOns** and check that MiniMeter is enabled. If it is marked out of date, tick **Load out of date AddOns**.
@@ -63,7 +63,7 @@ Reload after editing a `.lua` file: `/reload`. Adding a file or editing the `.to
 
 With the mouse:
 - the left button drags the window;
-- the wheel browses the fights;
+- the wheel browses the fights, and `Ctrl` + wheel changes the size of the window;
 - a right-click on a player's bar shows their spells, and another right-click goes back to the players.
 
 ## How it works
@@ -94,8 +94,8 @@ flowchart LR
 | File | Role |
 |---|---|
 | `MiniMeterForever/Core.lua` | Receives game events. Holds the list of modes (`ns.MODES`): what the window can show, and the type of the game's meter for each. At login (`PLAYER_LOGIN`), fills in the missing settings of `MiniMeterDB`, restores the mode (`ns.SetMode`) and the window (`ns.RestoreWindow`), then checks that the game's meter is available (`C_DamageMeter.IsDamageMeterAvailable`) and prints the reason if it isn't. When the meter changes (`DAMAGE_METER_COMBAT_SESSION_UPDATED`, `DAMAGE_METER_CURRENT_SESSION_UPDATED`), it only sets the flag `ns.dirty`. When the meter is emptied (`DAMAGE_METER_RESET`), it also goes back to the players of the current fight. `ns.SetView` changes the fight shown (`ns.view`), and `ns.SetSource` the player whose spells are shown (`ns.sourceGUID`, `nil` for the players). Both set the flag. When a fight starts (`PLAYER_REGEN_DISABLED`), it goes back to the players. When a fight ends (`PLAYER_REGEN_ENABLED`), it sets the flag, so the window redraws with the % once the amounts are no longer secret. After each loading screen (`PLAYER_ENTERING_WORLD`), it checks whether you entered a new instance, and offers to reset the meter (see [New instance](#new-instance)). |
-| `MiniMeterForever/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set and the window is shown, finds the fight shown and writes it in the title (`FindFight`), then reads what the window shows (`ReadEntries`) for the mode shown. For the players, it reads the past fight `ns.view` with `C_DamageMeter.GetCombatSessionFromID`, or the current one or the overall total with `C_DamageMeter.GetCombatSessionFromType`. For the spells of `ns.sourceGUID`, it uses `GetCombatSessionSourceFromID` or `GetCombatSessionSourceFromType`, and names them with `C_Spell.GetSpellName`. It shows at most 10 players or spells as bars, in the order the game gives them. Bars are created once and reused, and colored by class. Each bar starts with an icon (`SetPlayerIcon` for a player, from the spec and class read through `Readable`, which turns a secret into `nil`, and `ClassOf`, which falls back to your own class for your bar, `C_Spell.GetSpellTexture` for a spell), and out of combat ends with its share of the total (`SumAmounts`). Every text uses one font object, `MiniMeterFont`. The `<` and `>` buttons and the mouse wheel change the fight shown (`Step`), and `Reset` calls `C_DamageMeter.ResetAllCombatSessions`. A right-click on a player's bar shows their spells, if the game doesn't hide their GUID. Dragging the window saves its position. `ns.RestoreWindow` puts it back at login, and `ns.SetShown` shows or hides it. |
-| `MiniMeterForever/Commands.lua` | The `/mm` and `/minimeter` slash commands. The first word typed is looked up in a table of commands (`show`, `hide`, `reset`, `current`, `overall`, `minimap`, `help`), then in the modes (`ns.SetMode`). Any other word prints the help. |
+| `MiniMeterForever/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set and the window is shown, finds the fight shown and writes it in the title (`FindFight`), then reads what the window shows (`ReadEntries`) for the mode shown. For the players, it reads the past fight `ns.view` with `C_DamageMeter.GetCombatSessionFromID`, or the current one or the overall total with `C_DamageMeter.GetCombatSessionFromType`. For the spells of `ns.sourceGUID`, it uses `GetCombatSessionSourceFromID` or `GetCombatSessionSourceFromType`, and names them with `C_Spell.GetSpellName`. It shows at most 10 players or spells as bars, in the order the game gives them. Bars are created once and reused, and colored by class. Each bar starts with an icon (`SetPlayerIcon` for a player, from the spec and class read through `Readable`, which turns a secret into `nil`, and `ClassOf`, which falls back to your own class for your bar, `C_Spell.GetSpellTexture` for a spell), and out of combat ends with its share of the total (`SumAmounts`). Every text uses one font object, `MiniMeterFont`. The `<` and `>` buttons and the mouse wheel change the fight shown (`Step`), and `Reset` calls `C_DamageMeter.ResetAllCombatSessions`. A right-click on a player's bar shows their spells, if the game doesn't hide their GUID. The `Mode` button calls `ns.NextMode`, and its tooltip names the next mode. `ns.SetScale` changes the size of the whole window, without moving it, and `ns.SetGlow` the dark glow around the text: both end with `ns.RelayoutTexts`, which fits the buttons to their text and redraws at once. Dragging the window saves its position. `ns.RestoreWindow` puts it back at login, with its size and its glow, and `ns.SetShown` shows or hides it. |
+| `MiniMeterForever/Commands.lua` | The `/mm` and `/minimeter` slash commands. The first word typed is looked up in a table of commands (`show`, `hide`, `reset`, `current`, `overall`, `minimap`, `glow`, `scale`, `help`), then in the modes (`ns.SetMode`). Any other word prints the help. `glow` and `scale` also read the second word, their value. |
 | `MiniMeterForever/UI/MinimapButton.lua` | The round button on the edge of the minimap (`MiniMeterMinimapButton`), with the logo `MiniMeterForever/LogoRound.tga` (64 x 64, `Logo.tga` cut in a circle). Its place is an angle around the map, saved in `MiniMeterDB.minimapAngle`. Left-click calls `ns.SetShown`, right-click moves to the next of `ns.MODES`. `ns.SetMinimapShown` shows or hides it and remembers it in `MiniMeterDB.minimap`. `MiniMeter_OnCompartmentClick`, named in the `.toc`, is called by the game's addon compartment. |
 
 The game's meter returns a new table at each read:
@@ -170,13 +170,17 @@ The share needs a division: `amount / total * 100`. `SumAmounts` adds up the amo
 
 ### Saved settings
 
-The `.toc` line `## SavedVariables: MiniMeterDB` asks the game to keep the global `MiniMeterDB` between sessions. The game writes it to the disk at logout and at `/reload`, in `WTF/Account/<account>/SavedVariables/MiniMeter.lua`. At the next session, it gives it back after running the addon's files, before `PLAYER_LOGIN`: so MiniMeter reads it only at login.
+The `.toc` line `## SavedVariables: MiniMeterDB` asks the game to keep the global `MiniMeterDB` between sessions. The game writes it to the disk at logout and at `/reload`, in `WTF/Account/<account>/SavedVariables/MiniMeterForever.lua`. At the next session, it gives it back after running the addon's files, before `PLAYER_LOGIN`: so MiniMeter reads it only at login.
 
 ```lua
 MiniMeterDB = {
 	mode = "healing",	-- key of the mode shown ("damage" by default)
 	shown = false,		-- the window is shown (true by default)
-	point = "TOPLEFT", relativePoint = "TOPLEFT", x = 100, y = -50,	-- once the window has been dragged
+	glow = 2,			-- the dark glow around the text, 0 to 4 (2 by default)
+	scale = 100,		-- the size of the window, in % (100 by default)
+	minimap = true,		-- the minimap button is shown (true by default)
+	minimapAngle = 200,	-- where it sits around the map, in degrees, once it has been dragged
+	point = "TOPLEFT", relativePoint = "TOPLEFT", x = 100, y = -50,	-- once the window has been dragged or resized
 	lastInstance = 36,	-- the ID of the last instance entered (none by default)
 }
 ```
@@ -211,7 +215,7 @@ So MiniMeter computes nothing and sorts nothing in combat: the game gives the da
 - **Read only when it changed**: the meter events, the end of a fight, the arrows and the modes only set a flag. The window reads the game's meter, which builds a new table each time, only when the flag is set, and at most 4 times per second. The list of past fights is read only when the window shows a past fight, or when an arrow is clicked or the mouse wheel turns.
 - **Nothing while hidden**: a hidden window doesn't read the game's meter. The flag stays set, and the window redraws as soon as it is shown again.
 - **Store nothing the game keeps**: the game keeps every spell of every player. MiniMeter keeps only the GUID, name and class of the player shown. In combat the spells are closed, so the window does the same work as with the players only.
-- **Let the widgets format**: texts go through `SetFormattedText`, which formats inside the game and accepts secret values. No Lua string is created for them.
+- **Let the widgets format**: texts go through `SetFormattedText`, which formats inside the game and accepts secret values. The only Lua strings created are the totals with their separators (`BreakUpLargeNumbers`), one per bar.
 - **Stop at the first secret**: the total for the % is added up only out of combat. In combat, `SumAmounts` stops at the first entry.
 - **Reuse**: bars are created the first time they are needed, then reused, with their icon and texts.
 - **Locals over globals**: `C_DamageMeter.GetCombatSessionFromType` and `RAID_CLASS_COLORS` are copied into locals.
@@ -227,7 +231,7 @@ So MiniMeter computes nothing and sorts nothing in combat: the game gives the da
 - **Strict meter**: like the game, the fake `C_DamageMeter` refuses an argument that is not a number, such as `nil` after a typo in a constant's name. It also refuses a secret passed to `GetCombatSessionSource*` or `C_Spell.GetSpellName`. The error starts with the addon's line, and so do the errors of `SetFormattedText`. When the call is the `return` of a function (a tail call), Lua no longer has that function in its stack, so the line is the one that called it.
 - **Read count**: it counts how many times the addon reads the game's meter, to check that the window reads it only when it changed, and never while it's hidden.
 - **Slash commands and `/reload`**: a command like `/mm healing` is found in the `SLASH_*` globals and sent to `SlashCmdList`, as in game. The fake `/reload` keeps only the variables listed after `## SavedVariables` in the `.toc`, and erases every other global the addon created. Then it loads the addon again and gives them back before `PLAYER_LOGIN`.
-- **Checks**: the scenario plays two fights, goes back to the oldest one with `<`, comes back with `>` up to the overall total, and moves with the mouse wheel, `/mm current` and `/mm overall`. It opens Tester's spells with a right-click, and follows them through the past fights and the overall total. It switches to healing and interrupts with `/mm`. It checks the % in combat (none) and out of combat, the icons (spec, class, spell, grey square for a pet), the font, the flat texture, and the layout: each bar reaches the right edge of the window, its icon is a square just left of it, and a long name stops before the numbers. It starts a third fight while Tester's spells are shown, and checks that the window goes back to the players and that a right-click in combat does nothing. Then it checks that the overall total adds that fight live, and clicks `Reset`. Then it drags the window, hides it, and checks that everything comes back after a fake `/reload`: the window hidden, its position and the mode. Then it goes into instances: the popup in a new instance, with its text and buttons, `No` that keeps everything, no question after a `/reload` or back in the same instance after the open world, `Yes` that empties the meter, and no question with an empty meter. It also ends a fight without any event of the meter, and checks that the % shows up anyway. After each step, it compares the title and the first bar, or the settings, with what it expects, and prints a `FAIL` line for each difference.
+- **Checks**: the scenario plays two fights, goes back to the oldest one with `<`, comes back with `>` up to the overall total, and moves with the mouse wheel, `/mm current` and `/mm overall`. It opens Tester's spells with a right-click, and follows them through the past fights and the overall total. It switches to healing and interrupts with `/mm`. It checks the % in combat (none) and out of combat, the icons (spec, class, spell, grey square for a pet), the font, the flat texture, and the layout: each bar reaches the right edge of the window, its icon is a square just left of it, and a long name stops before the numbers. It starts a third fight while Tester's spells are shown, and checks that the window goes back to the players and that a right-click in combat does nothing. Then it checks that the overall total adds that fight live, and clicks `Reset`. Then it drags the window, hides it, and checks that everything comes back after a fake `/reload`: the window hidden, its position and the mode. Then it goes into instances: the popup in a new instance, with its text and buttons, `No` that keeps everything, no question after a `/reload` or back in the same instance after the open world, `Yes` that empties the meter, and no question with an empty meter. It goes through every mode with the `Mode` button, every level of glow and the limits of the window size, resizes with `Ctrl` + wheel, and checks that the window stays in place and that its texts never disappear. It clicks and drags the minimap button. It also ends a fight without any event of the meter, and checks that the % shows up anyway. After each step, it compares the title and the first bar, or the settings, with what it expects, and prints a `FAIL` line for each difference.
 
 It needs **Lua 5.1**, the version WoW uses. Newer versions behave differently. To build it without root:
 
@@ -268,6 +272,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.19 Dark glow around the text, with an adjustable strength
 - [x] v0.20 Adjustable size of the whole window, texts included
 - [x] v0.21 New logo: a grumpy training dummy
+- [x] v0.21.1 Fix: the texts no longer disappear while resizing, and a wider window leaves room for the title
 - [ ] Tooltip on mouse over: the spells and targets of a player
 - [ ] Combat timer, and a live graph of your damage over time
 - [ ] One curve per player on the graph
@@ -278,13 +283,12 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - The fight shown is not saved: after a `/reload`, the window is back on the current fight.
 - The spells of a player are shown out of combat only.
 - The number of bars (10) is fixed.
-- The simulator in `sim/` has not been updated since v0.15: it doesn't know the game functions used by the Mode button's tooltip, the thousands separators, the glow and the window size.
 - The share in % is hidden in combat: the game hides the amounts, so they can't be divided.
 - In combat, the game can hide the class and spec of the players: their bars are grey, with a grey icon, until the window redraws out of combat. Your own bar keeps the icon and color of your class.
 - `Reset` and `/mm reset` empty the game's meter at once, without asking for confirmation.
 - The question for a new run of the same dungeon relies on the reset message, which the game sends only to the player who reset the instance, or on 5 minutes away. A member who runs it again sooner, without seeing the reset, isn't asked: use `Reset`.
 - The numbers are the game's: what counts as damage, and when a fight starts and ends, is decided by the game's meter.
-- Not checked in game yet, and covered by the [in-game test session](docs/in-game-test-session.md) checklist:
+- v0.21 was played in game without any problem. These details are not written down yet, and are covered by the [in-game test session](docs/in-game-test-session.md) checklist:
   - `## Interface: 16001` in the `.toc` is taken from ForeverMeter, an addon for WoW Forever.
   - The order of the bars: ForeverMeter's code says the game gives the players sorted, highest first.
   - The three `DAMAGE_METER_*` event names.

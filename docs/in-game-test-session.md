@@ -2,7 +2,7 @@
 
 This is the checklist for testing MiniMeter in the real game, on WoW Forever. Follow the steps in order, fill in the [results table](#results-to-bring-back) as you go, and bring it back for the next lesson.
 
-The repository is at **v0.12.1**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. Since v0.12, entering a new instance shows a popup that offers to reset the meter. v0.12.1 fixes the bars of v0.12, which stayed white in combat, with no readable number: the game hides the spec and the class of the players too, and the window compared them. The window remembers what it shows, whether it is hidden, and where it was dragged. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
+The repository is at **v0.21.1**. The window shows what each player did in a fight, read from the game's own meter (`C_DamageMeter`): the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken, chosen with `/mm`. The buttons `<` and `>` of its title bar, or the mouse wheel, browse the past fights, the current fight and the overall total since the last reset. `Reset` empties the meter. Out of combat, a right-click on a player's bar shows their spells. Since v0.11 the window is flat: each bar starts with the icon of the player's spec or class, and out of combat ends with its share of the total, in %. Since v0.12, entering a new instance shows a popup that offers to reset the meter. v0.12.1 fixes the bars of v0.12, which stayed white in combat, with no readable number: the game hides the spec and the class of the players too, and the window compared them. Since then came a minimap button, a `Mode` button, thousands separators, an adjustable text glow and window size, and a new logo (see [8b](#8b-logo-and-minimap-button-v013-v021) and [8c](#8c-mode-button-separators-glow-and-size-v016-to-v0211)). The window remembers what it shows, whether it is hidden, where it was dragged, its size and its glow. The first session, with v0.5, showed that WoW Forever forbids the combat log to addons: the game blocked MiniMeter with the message "blocked from an action only available to the Blizzard UI". This session checks the new version.
 
 ## 1. Get the code
 
@@ -29,21 +29,21 @@ If the game is running while you update, quit it completely and start it again. 
 
 ## 2. Install the addon
 
-Skip this step if the link from the first session is still there.
+Skip this step if the link to `MiniMeterForever` is already there. The addon's folder changed its name in v0.15: if `Interface/AddOns/` still has a `MiniMeter` link or folder, remove it first.
 
 1. Find the game folder of WoW Forever. In the World of Warcraft folder, it sits next to `_retail_` and `_classic_era_`. Write its name in the results table.
 2. Inside it, open `Interface/AddOns/`, and create it if it doesn't exist.
-3. Link the `MiniMeter` folder of the repository into it. Your edits are then live in the game, and `git pull` updates the addon.
+3. Link the `MiniMeterForever` folder of the repository into it. Your edits are then live in the game, and `git pull` updates the addon.
    - **Windows**, in `cmd` (a junction needs no admin rights):
      ```bat
-     mklink /J "<WoW folder>\<Forever folder>\Interface\AddOns\MiniMeter" "<clone folder>\MiniMeter\MiniMeter"
+     mklink /J "<WoW folder>\<Forever folder>\Interface\AddOns\MiniMeterForever" "<clone folder>\MiniMeter\MiniMeterForever"
      ```
    - **macOS or Linux**:
      ```sh
-     ln -s "<clone folder>/MiniMeter/MiniMeter" "<WoW folder>/<Forever folder>/Interface/AddOns/MiniMeter"
+     ln -s "<clone folder>/MiniMeter/MiniMeterForever" "<WoW folder>/<Forever folder>/Interface/AddOns/MiniMeterForever"
      ```
 
-   The repository folder holds `README.md`, `sim/` and the addon folder `MiniMeterForever/`. Link the addon folder `MiniMeterForever/MiniMeterForever`, not the repository itself: WoW only loads a folder that contains `MiniMeterForever.toc` directly.
+   The repository folder holds `README.md`, `sim/` and the addon folder `MiniMeterForever/`. Link the addon folder `MiniMeter/MiniMeterForever`, not the repository itself: WoW only loads a folder that contains `MiniMeterForever.toc` directly.
 
 ## 3. First launch
 
@@ -55,9 +55,9 @@ Skip this step if the link from the first session is still there.
    /console scriptErrors 1
    ```
    - [ ] No "blocked from an action only available to the Blizzard UI" message.
-   - [ ] The message `MiniMeter loaded. Hello <your name>!` shows up, with `MiniMeter` in green.
-   - [ ] No message `MiniMeter: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
-   - [ ] The window shows up at the center of the screen, with the title `Damage: Current` on a dark title bar, and the buttons `<`, `>` and `Reset` at the top right.
+   - [ ] The message `MiniMeterForever loaded. Hello <your name>!` shows up, with `MiniMeterForever` in green.
+   - [ ] No message `MiniMeterForever: the game's meter is unavailable: <reason>`. If it shows up, write the reason down, then see [If the game's meter is unavailable](#if-the-games-meter-is-unavailable).
+   - [ ] The window shows up at the center of the screen, with the title `Damage: Current` on a dark title bar, and the buttons `Mode`, `<`, `>` and `Reset` at the top right.
 3. Get the real interface number:
    ```
    /run print((select(4, GetBuildInfo())))
@@ -135,7 +135,7 @@ If it went up by exactly the damage of that fight, the overall total keeps every
 ## 6. Commands and saved settings
 
 1. Type `/mm help`.
-   - [ ] The list of commands shows up, with `MiniMeter` in green.
+   - [ ] The list of commands shows up, with `MiniMeterForever` in green.
    - If another addon answers instead, `/mm` is already taken: note it, and type `/minimeter` instead of `/mm` for the rest of the session.
 2. Type `/mm` twice.
    - [ ] The first one hides the window, the second one shows it again.
@@ -162,7 +162,7 @@ If it went up by exactly the damage of that fight, the overall total keeps every
    - [ ] `/mm show` shows it where you left it, with the title `Healing: Current`.
 7. Quit the game completely, start it again, and enter the world.
    - [ ] The window is still where you left it, with the title `Healing: Current`.
-   - [ ] In the Forever game folder, the file `WTF/Account/<your account>/SavedVariables/MiniMeter.lua` exists and holds `MiniMeterDB`, with `mode = "healing"`.
+   - [ ] In the Forever game folder, the file `WTF/Account/<your account>/SavedVariables/MiniMeterForever.lua` exists and holds `MiniMeterDB`, with `mode = "healing"`.
    - Type `/mm damage` to go back to damage for the rest of the session.
 
 ## 7. Spells of a player
@@ -199,10 +199,10 @@ Compare the window with the drawing of the simulator: run `lua sim/sim.lua` on t
 - [ ] The dark background covers the title and the bars, and the title bar is darker.
 - [ ] The bars are flat, in the class color, and let a bit of the background through.
 - [ ] The bars are stacked one under the other, with a 1-pixel gap, inside the window. Each icon is a square just left of its bar, and doesn't stick out of the window.
-- [ ] The texts are white, in a narrow font, with a black shadow. If they don't show up at all, the font file `Fonts\ARIALN.TTF` is missing: note it.
+- [ ] The texts are white, in a narrow font, with a dark glow. If they don't show up at all, the font file `Fonts\ARIALN.TTF` is missing: note it.
 - [ ] Names and numbers fit in their bar and don't overlap. A long name, like a player from another realm, is cut with `...` before the numbers.
 - [ ] Out of combat, the % of the bars are aligned on the right, and the numbers are aligned just left of them.
-- [ ] A long title, like `Interrupts: <a past fight> (1/3)`, is cut with `...` before the `<` button, and doesn't run under the buttons.
+- [ ] A long title, like `Interrupts: <a past fight> (1/3)`, is cut with `...` before the `Mode` button, and doesn't run under the buttons.
 - [ ] The buttons are dark squares, and turn lighter while the mouse is over them.
 - [ ] With several bars, the longest one is the first, and the others are shorter in proportion.
 - [ ] Left-click and drag moves the window, and it stops when you release the button. It works from a bar too.
@@ -210,16 +210,26 @@ Compare the window with the drawing of the simulator: run `lua sim/sim.lua` on t
 
 Take a screenshot of the window during a fight with several bars, if you can.
 
-## 8b. Logo and minimap button (v0.13)
+## 8b. Logo and minimap button (v0.13, v0.21)
 
-- [ ] On the character screen, the AddOns list shows MiniMeter's logo (golden bars on a purple disc) next to its name.
+- [ ] On the character screen, the AddOns list shows MiniMeter's logo (a grumpy training dummy with a sword in its head) next to its name.
 - [ ] A round button with the logo sits on the edge of the minimap. Its tooltip shows `Showing: Damage` and the clicks.
 - [ ] Left-click on it hides the window, a second one shows it again.
 - [ ] Right-click on it goes to Healing, then Absorbs... and back to Damage after Taken. The title of the window follows.
 - [ ] Dragging it moves it around the minimap, and it stays there after `/reload`.
 - [ ] `/mm minimap` hides it, a second time shows it again, and that is kept after `/reload`.
 - [ ] The addon compartment under the minimap lists MiniMeter, and a click shows or hides the window.
-- [ ] Note: `sim/sim.lua` has no fake `Minimap` or `GameTooltip` yet; if it stops on `UI/MinimapButton.lua`, add them to the sim.
+
+## 8c. Mode button, separators, glow and size (v0.16 to v0.21.1)
+
+- [ ] `Mode` goes to Healing, then Absorbs... and back to Damage after Taken. Its tooltip names the mode shown and the next one, and follows each click.
+- [ ] The totals have thousands separators, during a fight too. Plain digits in combat mean the game refuses secret values in `BreakUpLargeNumbers`: note it.
+- [ ] `/mm glow 0` to `/mm glow 4` change the edge around the letters. The text of each button stays on one line.
+- [ ] `Ctrl` + mouse wheel over the window changes its size, and doesn't change the fight shown. The window stays in place.
+- [ ] (v0.21.1) The texts don't disappear while the size changes.
+- [ ] `/mm scale 130` sets the size, `/mm scale` alone prints it.
+- [ ] The size and the glow are kept after `/reload`.
+- [ ] (v0.21.1) The title of a past fight like `Damage: Training Dummy (1/3)` shows its position. Only a longer name is cut.
 
 ## 9. Precision: compare with the game's meter
 
@@ -307,7 +317,7 @@ Do it on your next dungeon run, or with any instance you can enter.
 | Modes empty or with an error (which error) | |
 | Hidden window stays hidden after `/reload` | yes / no |
 | Position and mode kept after a full restart | yes / no |
-| `MiniMeter.lua` in `WTF/Account/<account>/SavedVariables/` | yes / no |
+| `MiniMeterForever.lua` in `WTF/Account/<account>/SavedVariables/` | yes / no |
 | Spells shown with a right-click, out of combat | yes / no |
 | Spells sorted, highest first | yes / no |
 | Spell icons, and their % add up to about 100% | yes / no |
@@ -319,6 +329,8 @@ Do it on your next dungeon run, or with any instance you can enter.
 | Bars sorted, highest first | yes / no / not tested |
 | Window layout correct (background, flat bars, icons, texts, %, buttons) | yes / no: what is wrong |
 | Dragging works | yes / no |
+| `Mode` button, glow and size work, and are kept after `/reload` | yes / no: what is wrong |
+| Thousands separators in combat | yes / no |
 | Total damage, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
 | DPS, MiniMeter versus the game's meter or ForeverMeter | ___ / ___ |
 | Memory after a few fights, MiniMeter / ForeverMeter | ___ KB / ___ KB |

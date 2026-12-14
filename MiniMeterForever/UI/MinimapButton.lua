@@ -114,7 +114,7 @@ end)
 
 
 -- The game's addon compartment (the list of addons under the minimap) calls this,
--- named in MiniMeter.toc: a click shows or hides the window
+-- named in MiniMeterForever.toc: a click shows or hides the window
 function MiniMeter_OnCompartmentClick()
 	ns.SetShown(not ns.db.shown)
 end
