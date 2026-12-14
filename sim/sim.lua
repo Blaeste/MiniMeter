@@ -82,6 +82,31 @@ function GetInstanceInfo()
     return zone.name, zone.type, 0, "", 5, 0, false, zone.id, 0, nil
 end
 
+-- The mouse and the keyboard: the scenario changes them
+local mouseX, mouseY = 0, 0
+local ctrlDown = false
+function GetCursorPosition() return mouseX, mouseY end
+function IsControlKeyDown() return ctrlDown end
+
+-- Thousands separators, like an English client: 1234567 -> "1,234,567".
+-- A secret number gives a secret text (warcraft.wiki.gg: "AllowedWhenTainted").
+-- The scenario also plays a game that refuses it (breakUpSecrets = false),
+-- because MiniMeter has a plan for that.
+local breakUpSecrets = true
+function BreakUpLargeNumbers(value)
+    local secret = issecretvalue(value)
+    if secret and not breakUpSecrets then
+        error("bad argument #1 to 'BreakUpLargeNumbers' (secret value)", 2)
+    end
+    if type(Reveal(value)) ~= "number" then
+        error("bad argument #1 to 'BreakUpLargeNumbers' (number expected, got " .. type(Reveal(value)) .. ")", 2)
+    end
+    local sign, digits = string.format("%d", Reveal(value)):match("^(-?)(%d+)$")
+    local text = sign .. digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+    if secret then return MakeSecret(text) end
+    return text
+end
+
 -- The game's words for the popup buttons, in the language of the game
 YES, NO = "Yes", "No"
 
@@ -186,6 +211,7 @@ local function noop() end
 local IGNORED = {
     "SetClampedToScreen", "SetOrientation", "SetMovable", "EnableMouse", "EnableMouseWheel",
     "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightFontObject",
+    "SetFrameStrata", "SetFrameLevel", "RegisterForClicks", "SetHighlightTexture",
 }
 for i = 1, #IGNORED do
     Widget[IGNORED[i]] = noop
@@ -261,10 +287,25 @@ local function CheckFont(widget, fname)
     end
 end
 
--- Widgets accept secrets: they reveal them to display them
+-- Widgets accept secrets: they reveal them to display them.
+-- The text of a button is in its font string, created by its first SetText
 function Widget:SetText(text)
+    if self.kind == "Button" then
+        if not self.fontString then
+            self.fontString = NewWidget("FontString", self)
+            self.fontString.layer = "ARTWORK"
+        end
+        self.fontString.fontObject = self.fontObject
+        self.fontString:SetText(text)
+        return
+    end
     CheckFont(self, "SetText")
     self.text = Reveal(text)
+end
+function Widget:GetFontString() return self.fontString end
+function Widget:GetText()
+    if self.kind == "Button" then return self.fontString and self.fontString.text end
+    return self.text
 end
 function Widget:SetFormattedText(fmt, ...)
     CheckFont(self, "SetFormattedText")
@@ -346,6 +387,20 @@ function Widget:SetSize(width, height)
     CheckNumber(width, 1, "SetSize")
     CheckNumber(height, 2, "SetSize")
     self.width, self.height = width, height
+end
+function Widget:GetWidth() return self.width or 0 end
+function Widget:GetScript(name) return self.scripts[name] end
+
+-- The scale of a frame: the points and the sizes are counted in it. The size on the
+-- screen is the product of the frame's scale and of its parents'
+function Widget:SetScale(scale)
+    CheckNumber(scale, 1, "SetScale")
+    if not (scale > 0) then ArgError(1, "SetScale", "a scale is above 0, got " .. scale) end
+    self.scale = scale
+end
+function Widget:GetScale() return self.scale or 1 end
+function Widget:GetEffectiveScale()
+    return self:GetScale() * (self.parent and self.parent:GetEffectiveScale() or 1)
 end
 function Widget:SetWidth(width) CheckNumber(width, 1, "SetWidth") self.width = width end
 function Widget:SetHeight(height) CheckNumber(height, 1, "SetHeight") self.height = height end
@@ -430,7 +485,10 @@ function Widget:SetFont(path, size, flags)
     return true
 end
 function Widget:SetFontObject(font) self.fontObject = ToFont(font, 1, "SetFontObject") end
-function Widget:SetNormalFontObject(font) self.fontObject = ToFont(font, 1, "SetNormalFontObject") end
+function Widget:SetNormalFontObject(font)
+    self.fontObject = ToFont(font, 1, "SetNormalFontObject")
+    if self.fontString then self.fontString.fontObject = self.fontObject end
+end
 function Widget:SetTextColor(r, g, b, a)
     CheckColor("SetTextColor", r, g, b, a)
     self.textColor = { r, g, b, a or 1 }
@@ -482,6 +540,30 @@ GameFont("GameFontHighlightSmall", 10, 1, 1, 1)
 -- The screen
 UIParent = NewWidget("Frame")
 UIParent.width, UIParent.height = 1024, 768
+
+-- The minimap, in the top right corner of the screen
+Minimap = NewWidget("Frame", UIParent)
+Minimap.width, Minimap.height = 140, 140
+function Minimap:GetCenter() return 934, 678 end
+
+-- The game's tooltip: it keeps its owner and its lines
+GameTooltip = NewWidget("GameTooltip", UIParent)
+GameTooltip.shown = false
+GameTooltip.lines = {}
+function GameTooltip:SetOwner(owner, anchor)
+    if not IsWidget(owner) then ArgError(1, "SetOwner", "a frame expected") end
+    if type(anchor) ~= "string" or not anchor:match("^ANCHOR_") then ArgError(2, "SetOwner", "unknown anchor " .. tostring(anchor)) end
+    self.owner, self.lines, self.shown = owner, {}, false
+end
+function GameTooltip:IsOwned(frame) return self.owner == frame end
+function GameTooltip:SetText(text) self.lines = { text } end
+function GameTooltip:AddLine(text, r, g, b)
+    if type(text) ~= "string" then ArgError(1, "AddLine", "string expected, got " .. type(text)) end
+    if r ~= nil then CheckColor("AddLine", r, g, b) end
+    self.lines[#self.lines + 1] = text
+end
+function GameTooltip:Hide() self.shown, self.owner = false, nil end
+function GameTooltip_Hide() GameTooltip:Hide() end
 
 -- Slash commands: the addon puts its function in SlashCmdList.NAME
 SlashCmdList = {}
@@ -755,6 +837,12 @@ end
 local html = dofile("sim/html.lua")
 html.Setup(TEXTURES, "sim/window.html")
 
+-- The width of a text, with its own font
+function Widget:GetStringWidth()
+    local font = FontOf(self) or {}
+    return html.TextWidth(self.text, font)
+end
+
 ----------------------------------------------------------------
 -- Load the addon like WoW does
 ----------------------------------------------------------------
@@ -822,6 +910,8 @@ local function Reload()
     Wipe(tickers)
     Wipe(SlashCmdList)
     Wipe(UIParent.children)
+    Wipe(Minimap.children)
+    GameTooltip:Hide()
     Wipe(StaticPopupDialogs)
     ns = {}
     LoadAddon(saved, true)
@@ -1015,7 +1105,7 @@ current.duration = 4   -- 4 seconds into the fight
 TickTimers()
 DumpWindow()
 Snapshot("In combat: no % (the amounts are secret)")
-CheckWindow("Damage: Current", "1. Friend", "2000 (500.0)")
+CheckWindow("Damage: Current", "1. Friend", "2,000 (500.0)")
 CheckPercent(1, "")
 
 print("-- the flat style")
@@ -1071,7 +1161,7 @@ print("-- > > : the overall total of both fights, the second click does nothing"
 Click("nextButton")
 Click("nextButton")
 DumpWindow()
-CheckWindow("Damage: Overall", "1. Friend", "2500 (166.7)")
+CheckWindow("Damage: Overall", "1. Friend", "2,500 (166.7)")
 CheckPercent(1, "58.1%")
 
 Wheel(1)    -- up: the fight before, the current one
@@ -1097,7 +1187,7 @@ Click("prevButton")
 DumpWindow()
 CheckWindow("Tester: Training Dummy (1/2)", "1. Fireball", "600 (120.0)")
 Slash("/mm overall")
-CheckWindow("Tester: Overall", "1. Fireball", "1100 (73.3)")
+CheckWindow("Tester: Overall", "1. Fireball", "1,100 (73.3)")
 RightClick()          -- anywhere: back to the players
 CheckWindow("Damage: Overall", "1. Friend")
 RightClick()          -- not on a bar: nothing happens
@@ -1107,7 +1197,7 @@ Slash("/mm current")
 print("-- modes: healing, then interrupts (no amount per second)")
 Slash("/mm healing")
 DumpWindow()
-CheckWindow("Healing: Current", "1. Healer", "1200 (120.0)")
+CheckWindow("Healing: Current", "1. Healer", "1,200 (120.0)")
 Slash("/mm interrupts")
 DumpWindow()
 CheckWindow("Interrupts: Current", "1. Friend", "2")
@@ -1139,7 +1229,7 @@ CheckWindow("Damage: Overall", "1. Friend")   -- Friend 2500, Tester 2100
 Damage("Tester", "MAGE", 500, 133)
 TickTimers()
 DumpWindow()
-CheckWindow("Damage: Overall", "1. Tester", "2600 (173.3)")
+CheckWindow("Damage: Overall", "1. Tester", "2,600 (173.3)")
 CheckPercent(1, "")   -- in combat
 
 print("-- Reset: everything is emptied, back to the current fight")
@@ -1163,7 +1253,7 @@ EndFight(30)
 TickTimers()
 DumpWindow()
 Snapshot("After a fight: spec, class, pet, long name")
-CheckWindow("Damage: Current", "1. Tester", "2400 (80.0)")
+CheckWindow("Damage: Current", "1. Tester", "2,400 (80.0)")
 CheckPercent(1, "40.0%")
 CheckPercent(5, "5.0%")
 CheckIcon(1, SPECS.Tester)
@@ -1267,6 +1357,132 @@ Click("resetButton")
 EnterZone("Shadowfang Keep", "party", 33)
 Check("no popup with an empty meter", PopupShown(), nil)
 Check("instance saved without the question", MiniMeterDB.lastInstance, 33)
+
+----------------------------------------------------------------
+-- v0.16 to v0.21: the Mode button, the separators, the glow, the size
+----------------------------------------------------------------
+window = MiniMeterWindow
+
+-- The lines of the game's tooltip, in one text; nil when it's hidden
+local function Tooltip()
+    if GameTooltip.shown then return table.concat(GameTooltip.lines, " | ") end
+end
+
+print("-- separators in combat, when the game refuses secrets: plain digits")
+StartFight("Cookie")
+Damage("Tester", "MAGE", 1234567, 133)
+TickTimers()
+CheckWindow("Damage: Current", "1. Tester", "1,234,567 (0.0)")
+breakUpSecrets = false
+Damage("Tester", "MAGE", 1, 133)
+TickTimers()
+CheckWindow("Damage: Current", "1. Tester", "1234568 (0.0)")
+breakUpSecrets = true
+EndFight(10)
+TickTimers()
+CheckWindow("Damage: Current", "1. Tester", "1,234,568 (123456.8)")
+
+print("-- the Mode button: every mode, then back to the first, and its tooltip follows")
+local modeButton = window.modeButton
+modeButton.scripts.OnEnter(modeButton)
+Check("tooltip of the Mode button", Tooltip(), "Showing: Damage | Click: Healing")
+for _, label in ipairs({ "Healing", "Absorbs", "Interrupts", "Dispels", "Taken", "Damage" }) do
+    Click("modeButton")
+    Check("mode after a click", window.title.text, label .. ": Current")
+end
+Check("tooltip after a full turn", Tooltip(), "Showing: Damage | Click: Healing")
+modeButton.scripts.OnLeave(modeButton)
+Check("tooltip hidden when the mouse leaves", Tooltip(), nil)
+
+print("-- the glow: every level, values out of range, then kept after /reload")
+for level, flags in pairs({ [0] = "", [1] = "", [2] = "OUTLINE", [3] = "OUTLINE", [4] = "THICKOUTLINE" }) do
+    Slash("/mm glow " .. level)
+    Check("glow " .. level .. " saved", MiniMeterDB.glow, level)
+    Check("glow " .. level .. " flags", MiniMeterFont.fontFlags, flags)
+    CheckWindow("Damage: Current", "1. Tester", "1,234,568 (123456.8)")
+    for _, name in ipairs({ "resetButton", "nextButton", "prevButton", "modeButton" }) do
+        local button = window[name]
+        Check(name .. " has room around its text, glow " .. level, button.width - button:GetFontString():GetStringWidth() >= 6, true)
+    end
+end
+Slash("/mm glow 99")
+Check("glow 99: the strongest", MiniMeterDB.glow, 4)
+Slash("/mm glow")
+Check("glow alone: after the strongest, none", MiniMeterDB.glow, 0)
+Slash("/mm glow -3")
+Check("glow -3: none", MiniMeterDB.glow, 0)
+Slash("/mm glow 3")
+
+-- Where the window's first point is on the screen: its gap, in the screen's scale
+local function Gap()
+    local _, _, _, x, y = window:GetPoint()
+    return string.format("%.3f %.3f", x * window:GetScale(), y * window:GetScale())
+end
+
+print("-- the size: /mm scale and Ctrl + wheel, within the limits, without moving")
+local gap = Gap()
+Slash("/mm scale 130")
+Check("scale 130", window:GetScale(), 1.3)
+Check("the window didn't move", Gap(), gap)
+CheckWindow("Damage: Current", "1. Tester", "1,234,568 (123456.8)")
+Slash("/mm scale 80%")
+Check("scale 80%", MiniMeterDB.scale, 80)
+Slash("/mm scale abc")
+Check("not a number: nothing changes", MiniMeterDB.scale, 80)
+Slash("/mm scale 9999")
+Check("scale 9999: the biggest", MiniMeterDB.scale, 250)
+Slash("/mm scale 1")
+Check("scale 1: the smallest", MiniMeterDB.scale, 50)
+ctrlDown = true
+Wheel(1)
+ctrlDown = false
+Check("Ctrl + wheel up: 5% bigger", MiniMeterDB.scale, 55)
+CheckWindow("Damage: Current", "1. Tester")   -- and not another fight
+Check("still at the same place", Gap(), gap)
+Reload()
+window = MiniMeterWindow
+Check("after /reload: size", window:GetScale(), 0.55)
+Check("after /reload: same place", Gap(), gap)
+Check("after /reload: glow", MiniMeterFont.fontFlags, "OUTLINE")
+Slash("/mm scale 100")
+Slash("/mm glow 2")
+
+print("-- settings saved by v0.15: no glow nor size yet, the defaults fill them")
+MiniMeterDB.glow, MiniMeterDB.scale = nil, nil
+Reload()
+window = MiniMeterWindow
+Check("default glow", MiniMeterDB.glow, 2)
+Check("default size", window:GetScale(), 1)
+
+print("-- the minimap button: clicks, tooltip, drag")
+local mini = MiniMeterMinimapButton
+Check("minimap button shown", mini.shown, true)
+mini.scripts.OnEnter(mini)
+mini.scripts.OnClick(mini, "RightButton")
+Check("right-click: the next mode", MiniMeterDB.mode, "healing")
+Check("its tooltip follows", GameTooltip.lines[2], "Showing: Healing")
+mini.scripts.OnLeave(mini)
+Slash("/mm damage")
+mini.scripts.OnClick(mini, "LeftButton")
+Check("left-click: hidden", window.shown, false)
+mini.scripts.OnClick(mini, "LeftButton")
+Check("left-click again: shown", window.shown, true)
+mini.scripts.OnDragStart(mini)
+mouseX, mouseY = 934, 900   -- right above the middle of the map
+mini.scripts.OnUpdate(mini)
+mini.scripts.OnDragStop(mini)
+Check("dragged to the top of the map", MiniMeterDB.minimapAngle, 90)
+Check("the drag is over", mini.scripts.OnUpdate, nil)
+Slash("/mm minimap")
+Check("/mm minimap hides it", mini.shown, false)
+Reload()
+window = MiniMeterWindow
+Check("still hidden after /reload", MiniMeterMinimapButton.shown, false)
+Slash("/mm minimap")
+Check("/mm minimap shows it again", MiniMeterMinimapButton.shown, true)
+MiniMeter_OnCompartmentClick()
+Check("addon compartment: hidden", window.shown, false)
+MiniMeter_OnCompartmentClick()
 
 print("Window drawn in sim/window.html: open it in a browser")
 print(failures == 0 and "All checks passed" or failures .. " check(s) failed")

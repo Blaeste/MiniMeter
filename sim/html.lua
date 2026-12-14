@@ -46,6 +46,14 @@ local function TextWidth(text, size, path)
     return width * size
 end
 
+-- The same for sim.lua, with the font of the text: an outline makes each letter wider
+function M.TextWidth(text, font)
+    local width = TextWidth(text, font.fontSize or 12, font.fontPath)
+    local flags = font.fontFlags or ""
+    local edge = flags:find("THICKOUTLINE") and 2 or flags:find("OUTLINE") and 1 or 0
+    return width + edge * 0.5 * #tostring(text or "")
+end
+
 local function FontOf(widget)
     if widget.fontPath then return widget end
     return widget.fontObject or {}
@@ -92,7 +100,7 @@ local function Rect(widget)
     if widget.kind == "FontString" then
         local font = FontOf(widget)
         local size = font.fontSize or 12
-        if not width or width == 0 then width = TextWidth(widget.text, size, font.fontPath) end
+        if not width or width == 0 then width = M.TextWidth(widget.text, font) end
         if not height or height == 0 then height = size + 2 end
     end
     rect = {}
@@ -244,9 +252,9 @@ local function Draw(widget, out, originLeft, originTop, containerWidth)
         end
     end
     -- A button's text, centered
-    if widget.kind == "Button" and widget.text then
+    if widget.kind == "Button" and widget.fontString then
         local font = FontOf(widget)
-        local fake = { kind = "FontString", text = widget.text, fontObject = font, justifyH = "CENTER", width = rect.width }
+        local fake = { kind = "FontString", text = widget.fontString.text, fontObject = font, justifyH = "CENTER", width = rect.width }
         out[#out + 1] = FontStringHTML(fake, rect, originLeft, originTop, containerWidth)
     end
     for _, child in ipairs(widget.children) do
