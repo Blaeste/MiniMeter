@@ -1,8 +1,14 @@
 # MiniMeter
 
+**Damage & Healing Meter (DPS / HPS) for WoW Forever**
+
 A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **WoW Forever** (Lua 5.1).
 
 **Download:** [MiniMeter Forever on CurseForge](https://www.curseforge.com/wow/addons/minimeter-forever)
+
+![Damage meter: the whole group](gallery/mm-1-players.png)
+
+*The other players' names in these pictures are made up.*
 
 WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can no longer read the combat log. MiniMeter shows the numbers of the **game's own meter** (`C_DamageMeter`) instead: the game adds up the damage, MiniMeter displays it. The goal is a small footprint: it reads the game's meter only when it changed, at most 4 times per second.
 
@@ -31,6 +37,12 @@ Damage: Current        Mode < > Reset
 `[Wa]` and `[Fr]` stand for the icons: a warrior without a spec, a frost mage. `lua sim/sim.lua` draws the real window in `sim/window.html` (see [Testing without the game](#testing-without-the-game)).
 
 Versions up to v0.5 read the combat log (`COMBAT_LOG_EVENT_UNFILTERED`). On WoW Forever, registering that event is forbidden to addons: the game blocks the addon with the message "blocked from an action only available to the Blizzard UI". That code is kept under the git tag `v0.5`.
+
+## Screenshots
+
+Out of combat, right-click a player's bar to see their spells, and right-click again to go back:
+
+![Spell breakdown](gallery/mm-2-spells.png)
 
 ## Install
 
