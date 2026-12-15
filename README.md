@@ -1,10 +1,10 @@
 # MiniMeter
 
-**Damage & Healing Meter (DPS / HPS) for WoW Forever**
+**Damage & Healing Meter (DPS / HPS) for Retail (Midnight) and WoW Forever**
 
-A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **WoW Forever** (Lua 5.1).
+A lightweight damage meter for World of Warcraft, in the spirit of Details! and Recount, written by hand to learn how WoW addons work. It targets **Retail (Midnight, 12.1.7)** and **WoW Forever** (Lua 5.1). Retail support is new: please report any issue.
 
-**Download:** [MiniMeter Forever on CurseForge](https://www.curseforge.com/wow/addons/minimeter-forever)
+**Download:** [MiniMeter on CurseForge](https://www.curseforge.com/wow/addons/minimeter-forever)
 
 ![Damage meter: the whole group](gallery/mm-1-players.png)
 
