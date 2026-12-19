@@ -317,3 +317,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
   - The icons: whether WoW Forever gives a `specIconID`, and whether `CLASS_ICON_TCOORDS` and the sheet of class icons exist there. Without them, the bars show grey squares.
   - Whether the % shows up right after a fight: the window redraws at `PLAYER_REGEN_ENABLED`, and the amounts must no longer be secret by then.
   - The popup in a new instance: whether `StaticPopupDialogs` and `StaticPopup_Show` work for addons on WoW Forever, the ID that `GetInstanceInfo` gives, and whether the popup shows up in battlegrounds and arenas.
+
+## More addons from the same author
+
+- [Bag Rat](https://github.com/Blaeste/BagRat): bags, bank and inventory sorting, with quest items marked keep or toss.
