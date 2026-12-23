@@ -78,6 +78,8 @@ local DEFAULTS = {
 	shown = true,
 	glow = 2,			-- the dark glow around the text, 0 to 4 (see ns.SetGlow)
 	scale = 100,		-- the size of the whole window, in % (see ns.SetScale)
+	locked = false,		-- the mouse can't move nor resize the window (see ns.SetLocked)
+	autoHide = false,	-- the window only shows during the fights (see ns.SetAutoHide)
 	-- lastInstance has no default: nil until the first instance
 }
 

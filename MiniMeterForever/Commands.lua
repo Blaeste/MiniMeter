@@ -37,6 +37,26 @@ function commands.minimap()
 end
 
 
+-- Locks the window in place, or unlocks it
+function commands.lock()
+	ns.SetLocked(not ns.db.locked)
+	print("|cff33ff99" .. addonName .. "|r: window " .. (ns.db.locked and "locked" or "unlocked"))
+end
+
+
+-- Hides the window out of combat, or keeps it always shown
+function commands.autohide()
+	ns.SetAutoHide(not ns.db.autoHide)
+	print("|cff33ff99" .. addonName .. "|r: auto-hide out of combat " .. (ns.db.autoHide and "on" or "off"))
+end
+
+
+-- Opens MiniMeter's page in the game's options
+function commands.options()
+	ns.OpenOptions()
+end
+
+
 -- The dark glow around the text: "/mm glow 3" sets a level, "/mm glow" goes to the next one
 function commands.glow(arg)
 	local level = tonumber(arg)
@@ -69,6 +89,9 @@ function commands.help()
 	print("  /mm - show or hide the window")
 	print("  /mm show, hide, reset, help")
 	print("  /mm minimap - show or hide the minimap button")
+	print("  /mm options - the options page (lock, auto-hide, minimap button)")
+	print("  /mm lock - lock or unlock the window: no move, no resize with the mouse")
+	print("  /mm autohide - hide the window out of combat, or always show it")
 	print("  /mm glow 0-" .. ns.GLOW_MAX .. " - the dark glow around the text (" .. ns.GLOW_DEFAULT .. " by default); /mm glow alone: the next level")
 	print("  /mm scale " .. ns.SCALE_MIN .. "-" .. ns.SCALE_MAX .. " - the size of the whole window, texts included (" .. ns.SCALE_DEFAULT .. " by default); or Ctrl + mouse wheel over the window")
 	print("  /mm current, overall - the current fight, or everything since the last reset")
@@ -89,7 +112,7 @@ SLASH_MINIMETER2 = "/minimeter"
 SlashCmdList.MINIMETER = function(text)
 	local word, arg = text:lower():match("^%s*(%S+)%s*(%S*)")	-- the first word, nil if there is none, and the next one
 	if not word then
-		ns.SetShown(not ns.db.shown)
+		ns.Toggle()
 	elseif commands[word] then
 		commands[word](arg)
 	elseif not ns.SetMode(word) then

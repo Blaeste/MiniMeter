@@ -10,3 +10,4 @@ Core.lua
 UI\Window.lua
 Commands.lua
 UI\MinimapButton.lua
+UI\Options.lua

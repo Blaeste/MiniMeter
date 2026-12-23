@@ -87,6 +87,8 @@ local mouseX, mouseY = 0, 0
 local ctrlDown = false
 function GetCursorPosition() return mouseX, mouseY end
 function IsControlKeyDown() return ctrlDown end
+local shiftDown = false
+function IsShiftKeyDown() return shiftDown end
 
 -- Thousands separators, like an English client: 1234567 -> "1,234,567".
 -- A secret number gives a secret text (warcraft.wiki.gg: "AllowedWhenTainted").
@@ -210,7 +212,7 @@ local function noop() end
 -- Real WoW methods that change nothing we check or draw: they do nothing here
 local IGNORED = {
     "SetClampedToScreen", "SetOrientation", "SetMovable", "EnableMouse", "EnableMouseWheel",
-    "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetHighlightFontObject",
+    "RegisterForDrag", "StopMovingOrSizing", "SetHighlightFontObject",
     "SetFrameStrata", "SetFrameLevel", "RegisterForClicks", "SetHighlightTexture",
 }
 for i = 1, #IGNORED do
@@ -332,6 +334,10 @@ function Widget:IsVisible()
     if self.parent then return self.parent:IsVisible() end
     return true
 end
+-- Checkboxes
+function Widget:SetChecked(checked) self.checked = checked and true or false end
+function Widget:GetChecked() return self.checked == true end
+function Widget:StartMoving() self.moves = (self.moves or 0) + 1 end
 function Widget:IsMouseOver() return self.mouseOver == true end   -- set by the scenario
 
 -- Position: each point is { point, relativeTo, relativePoint, x, y }
@@ -537,6 +543,23 @@ GameFont("GameFontNormalSmall", 10, 1, 0.82, 0)
 GameFont("GameFontHighlight", 12, 1, 1, 1)
 GameFont("GameFontHighlightSmall", 10, 1, 1, 1)
 
+GameFont("GameFontNormalLarge", 16, 1, 0.82, 0)
+
+-- The game's options: the pages the addons add, and the one opened last
+Settings = { opened = nil }
+function Settings.RegisterCanvasLayoutCategory(frame, name)
+    if not IsWidget(frame) then ArgError(1, "RegisterCanvasLayoutCategory", "a frame expected") end
+    return { frame = frame, name = name, GetID = function() return name end }
+end
+function Settings.RegisterAddOnCategory(category) Settings[category.name] = category end
+function Settings.OpenToCategory(id)
+    local category = Settings[id]
+    if not category then ArgError(1, "OpenToCategory", "unknown category " .. tostring(id)) end
+    Settings.opened = id
+    category.frame:Show()
+    category.frame.scripts.OnShow(category.frame)
+end
+
 -- The screen
 UIParent = NewWidget("Frame")
 UIParent.width, UIParent.height = 1024, 768
@@ -620,6 +643,9 @@ end
 local SESSION_OVERALL, SESSION_CURRENT = 0, 1   -- Enum.DamageMeterSessionType
 
 local inCombat = false   -- in combat, the meter's numbers and names are secret
+local bossFight = false  -- the group fights a boss, even if the player is dead
+function InCombatLockdown() return inCombat end
+function IsEncounterInProgress() return bossFight end
 local current            -- the fight in progress, or the last one: { name, actors, duration }
 local overall            -- everything since the last reset, counted like a fight
 local past = {}          -- the finished fights the game keeps, oldest first (+ id)
@@ -1499,6 +1525,136 @@ Check("/mm minimap shows it again", MiniMeterMinimapButton.shown, true)
 MiniMeter_OnCompartmentClick()
 Check("addon compartment: hidden", window.shown, false)
 MiniMeter_OnCompartmentClick()
+
+print("-- the lock: no drag, no Ctrl + wheel; the wheel alone still works")
+local function Drag() window.scripts.OnDragStart(window) end
+Drag()
+Check("unlocked by default: it moves", window.moves, 1)
+window.scripts.OnDragStop(window)
+Slash("/mm lock")
+Drag()
+Check("locked: it does not move", window.moves, 1)
+ctrlDown = true
+Wheel(1)
+ctrlDown = false
+Check("locked: Ctrl + wheel does nothing", MiniMeterDB.scale, 100)
+Slash("/mm scale 110")
+Check("locked: /mm scale still works", MiniMeterDB.scale, 110)
+Slash("/mm scale 100")
+Reload()
+window = MiniMeterWindow
+Check("still locked after /reload", MiniMeterDB.locked, true)
+Slash("/mm lock")
+Drag()
+Check("unlocked: it moves", window.moves, 1)
+
+print("-- auto-hide: 10 s after the fight, not under the mouse, back at the next fight")
+Wait(20)
+Check("off by default: always shown", window.shown, true)
+Slash("/mm autohide")
+Wait(5)
+Check("just turned on: still shown", window.shown, true)
+Wait(6)
+Check("then hidden", window.shown, false)
+Check("still wanted", MiniMeterDB.shown, true)
+window.mouseOver = true
+Wait(2)
+Check("the mouse over a hidden window does not show it", window.shown, false)
+window.mouseOver = false
+StartFight("Onyxia")
+Damage("Tester", "MAGE", 700, 133)
+TickTimers()
+Check("a fight starts: shown", window.shown, true)
+CheckWindow("Damage: Current", "1. Tester")
+Wait(30)
+Check("a long fight: still shown", window.shown, true)
+EndFight(30)
+Wait(8)
+Check("8 s after the fight: still shown", window.shown, true)
+window.mouseOver = true
+Wait(15)
+Check("the mouse over it: still shown", window.shown, true)
+window.mouseOver = false
+Wait(9)
+Check("9 s after the mouse left: still shown", window.shown, true)
+Wait(2)
+Check("then hidden again", window.shown, false)
+
+print("-- auto-hide and clicks: they last until the next fight")
+Slash("/mm")
+Check("/mm: shown for a moment", window.shown, true)
+Wait(11)
+Check("then hidden by itself", window.shown, false)
+Slash("/mm")
+Slash("/mm")
+Check("/mm twice: hidden", window.shown, false)
+StartFight("Ragnaros")
+TickTimers()
+Check("the next fight shows it", window.shown, true)
+MiniMeterMinimapButton.scripts.OnClick(MiniMeterMinimapButton, "LeftButton")
+Wait(5)
+Check("hidden by a click in a fight: stays hidden", window.shown, false)
+bossFight = true
+EndFight(10)
+Wait(15)
+Check("dead, the boss still fights: stays hidden", window.shown, false)
+MiniMeterMinimapButton.scripts.OnClick(MiniMeterMinimapButton, "LeftButton")
+Wait(30)
+Check("dead, the boss still fights: shown after a click", window.shown, true)
+bossFight = false
+Wait(11)
+Check("the boss fight is over: hidden", window.shown, false)
+StartFight("Nefarian")
+TickTimers()
+Check("the fight after: shown", window.shown, true)
+Slash("/mm hide")
+Wait(2)
+Check("/mm hide in a fight: hidden for good", window.shown, false)
+EndFight(5)
+StartFight("C'Thun")
+Wait(2)
+Check("even in the next fight", window.shown, false)
+Slash("/mm show")
+Check("/mm show brings it back", window.shown, true)
+EndFight(5)
+Reload()
+window = MiniMeterWindow
+Check("/reload out of combat: hidden", window.shown, false)
+inCombat = true
+Reload()
+window = MiniMeterWindow
+Check("/reload in combat: shown", window.shown, true)
+Slash("/mm options")
+Check("no options in combat", Settings.opened, nil)
+inCombat = false
+
+print("-- the options page: the boxes show the settings, and change them")
+local mini2 = MiniMeterMinimapButton
+shiftDown = true
+mini2.scripts.OnClick(mini2, "LeftButton")
+shiftDown = false
+Check("Shift + click on the minimap button opens it", Settings.opened, "MiniMeter Forever")
+local boxes = ns.optionsPage.checks
+Check("box: unlocked", boxes[1]:GetChecked(), false)
+Check("box: auto-hide", boxes[2]:GetChecked(), true)
+Check("box: minimap", boxes[3]:GetChecked(), true)
+local function Tick(i, on)
+    boxes[i]:SetChecked(on)
+    boxes[i].scripts.OnClick(boxes[i])
+end
+Tick(1, true)
+Check("locked from the page", MiniMeterDB.locked, true)
+Tick(1, false)
+Check("unlocked from the page", MiniMeterDB.locked, false)
+Wait(11)
+Tick(2, false)
+Check("auto-hide off: back at once", window.shown, true)
+Wait(30)
+Check("auto-hide off: stays", window.shown, true)
+Tick(3, false)
+Check("minimap button hidden from the page", mini2.shown, false)
+Tick(3, true)
+Check("and back", mini2.shown, true)
 
 print("Window drawn in sim/window.html: open it in a browser")
 print(failures == 0 and "All checks passed" or failures .. " check(s) failed")

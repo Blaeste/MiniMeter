@@ -70,7 +70,10 @@ window:SetClampedToScreen(true)
 window:SetMovable(true)
 window:EnableMouse(true)
 window:RegisterForDrag("LeftButton")
-window:SetScript("OnDragStart", window.StartMoving)
+window:SetScript("OnDragStart", function(self)
+	if ns.db.locked then return end
+	self:StartMoving()
+end)
 window:SetScript("OnDragStop", function(self)
 	self:StopMovingOrSizing()
 	-- Remember where it is: its point, the point of the screen it's attached to, and the gap
@@ -490,6 +493,7 @@ end
 window:EnableMouseWheel(true)
 window:SetScript("OnMouseWheel", function(self, delta)
 	if IsControlKeyDown() then
+		if ns.db.locked then return end		-- locked: neither moved nor resized with the mouse
 		ns.SetScale(ns.db.scale + delta * SCALE_STEP)
 		return
 	end
@@ -524,6 +528,44 @@ end)
 
 
 ----------------------------------------------------------------
+-- Auto-hide: the window shows up when a fight starts, and hides a moment after it ends
+----------------------------------------------------------------
+local HIDE_DELAY = 10		-- seconds it stays after the fight, or after the mouse leaves it
+
+local hideAt = 0			-- GetTime() when it hides
+local dismissed = false		-- the player hid it during this fight: it stays hidden until the next one
+
+-- A dead player leaves combat while the group still fights the boss: the fight goes on
+local function InFight()
+	if InCombatLockdown() then return true end
+	return IsEncounterInProgress ~= nil and IsEncounterInProgress()
+end
+
+local function KeepShown()
+	hideAt = GetTime() + HIDE_DELAY
+end
+
+-- Four times per second. Does nothing unless the option is on.
+local function UpdateAutoHide()
+	local db = ns.db
+	if not (db and db.shown and db.autoHide) then return end
+	if InFight() then
+		if dismissed then return end
+		KeepShown()
+		window:Show()
+		return
+	end
+	dismissed = false
+	if not window:IsShown() then return end		-- (IsMouseOver is true over a hidden window too)
+	if window:IsMouseOver() then
+		KeepShown()
+	elseif GetTime() >= hideAt then
+		window:Hide()
+	end
+end
+
+
+----------------------------------------------------------------
 -- Settings
 ----------------------------------------------------------------
 
@@ -537,15 +579,54 @@ function ns.RestoreWindow()
 		window:ClearAllPoints()
 		window:SetPoint(db.point, UIParent, db.relativePoint, db.x, db.y)
 	end
-	window:SetShown(db.shown)
+	window:SetShown(db.shown and (not db.autoHide or InFight()))
 end
 
 
 -- Shows or hides the window, and remembers it
 function ns.SetShown(shown)
 	ns.db.shown = shown
+	dismissed = false
+	KeepShown()
 	window:SetShown(shown)
 end
 
 
-C_Timer.NewTicker(REFRESH, Refresh)
+-- A click on the minimap button, or /mm alone. With auto-hide, it only shows or
+-- hides the window for now: the next fight shows it again.
+function ns.Toggle()
+	if not (ns.db.shown and ns.db.autoHide) then
+		ns.SetShown(not ns.db.shown)
+	elseif window:IsShown() then
+		dismissed = InFight()
+		window:Hide()
+	else
+		dismissed = false
+		KeepShown()
+		window:Show()
+	end
+end
+
+
+-- Locked: the mouse can't move nor resize the window. Its buttons still work.
+function ns.SetLocked(locked)
+	ns.db.locked = locked
+	if locked then window:StopMovingOrSizing() end
+end
+
+
+-- Turned on, the window stays a moment before it hides; turned off, it's back at once
+function ns.SetAutoHide(on)
+	ns.db.autoHide = on
+	if ns.db.shown then
+		dismissed = false
+		KeepShown()
+		window:Show()
+	end
+end
+
+
+C_Timer.NewTicker(REFRESH, function()
+	UpdateAutoHide()
+	Refresh()
+end)

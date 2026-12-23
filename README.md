@@ -66,6 +66,9 @@ Reload after editing a `.lua` file: `/reload`. Adding a file or editing the `.to
 | `/mm reset` | Empties the game's meter, like the `Reset` button |
 | `/mm current`, `/mm overall` | Shows the current fight, or the overall total since the last reset |
 | `/mm damage`, `healing`, `absorbs`, `interrupts`, `dispels`, `taken` | Chooses what the window shows |
+| `/mm options` | Opens the options page: lock, hide out of combat, minimap button (also `Shift` + left-click on the minimap button, or Esc > Options > AddOns) |
+| `/mm lock` | Locks the window, or unlocks it: the mouse can no longer move nor resize it |
+| `/mm autohide` | Hides the window out of combat, or always shows it |
 | `/mm minimap` | Shows or hides the minimap button |
 | `/mm scale 50-250` | Sets the size of the whole window in %, texts included (100 by default). `Ctrl` + mouse wheel over the window does the same |
 | `/mm glow 0-4` | Sets the dark glow around the text (2 by default). `/mm glow` alone goes to the next level |
@@ -109,6 +112,7 @@ flowchart LR
 | `MiniMeterForever/UI/Window.lua` | The window. Every 0.25 s, if `ns.dirty` is set and the window is shown, finds the fight shown and writes it in the title (`FindFight`), then reads what the window shows (`ReadEntries`) for the mode shown. For the players, it reads the past fight `ns.view` with `C_DamageMeter.GetCombatSessionFromID`, or the current one or the overall total with `C_DamageMeter.GetCombatSessionFromType`. For the spells of `ns.sourceGUID`, it uses `GetCombatSessionSourceFromID` or `GetCombatSessionSourceFromType`, and names them with `C_Spell.GetSpellName`. It shows at most 10 players or spells as bars, in the order the game gives them. Bars are created once and reused, and colored by class. Each bar starts with an icon (`SetPlayerIcon` for a player, from the spec and class read through `Readable`, which turns a secret into `nil`, and `ClassOf`, which falls back to your own class for your bar, `C_Spell.GetSpellTexture` for a spell), and out of combat ends with its share of the total (`SumAmounts`). Every text uses one font object, `MiniMeterFont`. The `<` and `>` buttons and the mouse wheel change the fight shown (`Step`), and `Reset` calls `C_DamageMeter.ResetAllCombatSessions`. A right-click on a player's bar shows their spells, if the game doesn't hide their GUID. The `Mode` button calls `ns.NextMode`, and its tooltip names the next mode. `ns.SetScale` changes the size of the whole window, without moving it, and `ns.SetGlow` the dark glow around the text: both end with `ns.RelayoutTexts`, which fits the buttons to their text and redraws at once. Dragging the window saves its position. `ns.RestoreWindow` puts it back at login, with its size and its glow, and `ns.SetShown` shows or hides it. |
 | `MiniMeterForever/Commands.lua` | The `/mm` and `/minimeter` slash commands. The first word typed is looked up in a table of commands (`show`, `hide`, `reset`, `current`, `overall`, `minimap`, `glow`, `scale`, `help`), then in the modes (`ns.SetMode`). Any other word prints the help. `glow` and `scale` also read the second word, their value. |
 | `MiniMeterForever/UI/MinimapButton.lua` | The round button on the edge of the minimap (`MiniMeterMinimapButton`), with the logo `MiniMeterForever/LogoRound.tga` (64 x 64, `Logo.tga` cut in a circle). Its place is an angle around the map, saved in `MiniMeterDB.minimapAngle`. Left-click calls `ns.SetShown`, right-click moves to the next of `ns.MODES`. `ns.SetMinimapShown` shows or hides it and remembers it in `MiniMeterDB.minimap`. `MiniMeter_OnCompartmentClick`, named in the `.toc`, is called by the game's addon compartment. |
+| `MiniMeterForever/UI/Options.lua` | The page in the game's options (`Settings.RegisterCanvasLayoutCategory`): one checkbox per setting, ticked again each time the page is shown. `ns.OpenOptions` opens it, out of combat only. |
 
 The game's meter returns a new table at each read:
 
@@ -193,11 +197,17 @@ MiniMeterDB = {
 	minimap = true,		-- the minimap button is shown (true by default)
 	minimapAngle = 200,	-- where it sits around the map, in degrees, once it has been dragged
 	point = "TOPLEFT", relativePoint = "TOPLEFT", x = 100, y = -50,	-- once the window has been dragged or resized
+	locked = false,		-- the mouse can't move nor resize the window (false by default)
+	autoHide = false,	-- the window only shows during the fights (false by default)
 	lastInstance = 36,	-- the ID of the last instance entered (none by default)
 }
 ```
 
 At login, each missing setting gets its default value from `DEFAULTS`. The test is `== nil`, so a saved `false` is kept. A saved mode that no longer exists goes back to `damage`. The fight shown is not saved: after a `/reload`, the window is back on the current fight.
+
+### Auto-hide
+
+With `autoHide`, the window's ticker also calls `UpdateAutoHide`. During a fight (`InCombatLockdown`, or `IsEncounterInProgress` when you are dead and the group still fights a boss), the window is shown. After it, the window hides 10 seconds later, or 10 seconds after the mouse leaves it. `shown` still says whether you want the window at all: `/mm hide` hides it for good, while a click on the minimap button or `/mm` alone (`ns.Toggle`) only lasts until the next fight.
 
 ### New instance
 

@@ -45,12 +45,14 @@ border:SetSize(53, 53)
 border:SetPoint("TOPLEFT")
 
 
--- Left-click: show or hide the window. Right-click: the next mode (Damage, Healing...)
+-- Left-click: show or hide the window. Shift + left-click: the options. Right-click: the next mode (Damage, Healing...)
 button:SetScript("OnClick", function(self, mouseButton)
 	if mouseButton == "RightButton" then
 		ns.NextMode()
+	elseif IsShiftKeyDown() then
+		ns.OpenOptions()
 	else
-		ns.SetShown(not ns.db.shown)
+		ns.Toggle()
 	end
 	if GameTooltip:IsOwned(self) then
 		self:GetScript("OnEnter")(self)		-- the tooltip shows the new mode
@@ -81,6 +83,7 @@ button:SetScript("OnEnter", function(self)
 	GameTooltip:AddLine("Showing: " .. ns.mode.label, 1, 0.82, 0)
 	GameTooltip:AddLine("Left-click: show or hide the window", 1, 1, 1)
 	GameTooltip:AddLine("Right-click: next mode", 1, 1, 1)
+	GameTooltip:AddLine("Shift + left-click: options", 1, 1, 1)
 	GameTooltip:AddLine("Drag: move this button", 0.7, 0.7, 0.7)
 	GameTooltip:Show()
 end)
@@ -116,5 +119,5 @@ end)
 -- The game's addon compartment (the list of addons under the minimap) calls this,
 -- named in MiniMeterForever.toc: a click shows or hides the window
 function MiniMeter_OnCompartmentClick()
-	ns.SetShown(not ns.db.shown)
+	ns.Toggle()
 end
