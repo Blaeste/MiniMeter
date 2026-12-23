@@ -209,7 +209,7 @@ At login, each missing setting gets its default value from `DEFAULTS`. The test 
 
 ### Auto-hide
 
-With `autoHide`, the window's ticker also calls `UpdateAutoHide`. During a fight (`InCombatLockdown`, or `IsEncounterInProgress` when you are dead and the group still fights a boss), the window is shown. After it, the window hides 10 seconds later, or 10 seconds after the mouse leaves it. `shown` still says whether you want the window at all: `/mm hide` hides it for good, while a click on the minimap button or `/mm` alone (`ns.Toggle`) only lasts until the next fight.
+With `autoHide`, the window's ticker also calls `UpdateAutoHide`. During a fight (`InCombatLockdown`, a boss fight with `C_InstanceEncounter.IsEncounterInProgress`, or someone of the group in combat while you are dead), the window is shown. After it, the window hides 10 seconds later, or 10 seconds after the mouse leaves it. `shown` still says whether you want the window at all: `/mm hide` hides it for good, while a click on the minimap button or `/mm` alone (`ns.Toggle`) only lasts until the next fight.
 
 ### New instance
 

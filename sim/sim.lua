@@ -645,7 +645,13 @@ local SESSION_OVERALL, SESSION_CURRENT = 0, 1   -- Enum.DamageMeterSessionType
 local inCombat = false   -- in combat, the meter's numbers and names are secret
 local bossFight = false  -- the group fights a boss, even if the player is dead
 function InCombatLockdown() return inCombat end
-function IsEncounterInProgress() return bossFight end
+-- Like the game: only in C_InstanceEncounter, the old global IsEncounterInProgress is gone
+C_InstanceEncounter = { IsEncounterInProgress = function() return bossFight end }
+local dead, inRaid, fighters = false, false, {}   -- fighters: the units of the group in combat
+function UnitIsDeadOrGhost(unit) return dead end
+function IsInRaid() return inRaid end
+function GetNumGroupMembers() return 5 end
+function UnitAffectingCombat(unit) return fighters[unit] or false end
 local current            -- the fight in progress, or the last one: { name, actors, duration }
 local overall            -- everything since the last reset, counted like a fight
 local past = {}          -- the finished fights the game keeps, oldest first (+ id)
@@ -1627,6 +1633,32 @@ Check("/reload in combat: shown", window.shown, true)
 Slash("/mm options")
 Check("no options in combat", Settings.opened, nil)
 inCombat = false
+
+print("-- dead: the window stays while the group fights, boss or not")
+for _, unit in ipairs({ "party3", "raid5" }) do
+    inRaid = unit:match("^raid") ~= nil
+    StartFight("Trash")
+    TickTimers()
+    fighters[unit] = true
+    dead = true
+    EndFight(5)
+    Wait(40)
+    Check("dead, " .. unit .. " fights: still shown", window.shown, true)
+    fighters[unit] = nil
+    Wait(8)
+    Check("the group's fight is over: shown a moment", window.shown, true)
+    Wait(3)
+    Check("then hidden", window.shown, false)
+    dead = false
+end
+fighters.raid2 = true
+Wait(2)
+Check("alive, out of the fight of another player: hidden", window.shown, false)
+dead = true
+fighters.raid2 = MakeSecret(true)
+Wait(2)
+Check("a secret answer: no error", window.shown, false)
+fighters.raid2, dead, inRaid = nil, false, false
 
 print("-- the options page: the boxes show the settings, and change them")
 local mini2 = MiniMeterMinimapButton

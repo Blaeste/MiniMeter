@@ -535,10 +535,24 @@ local HIDE_DELAY = 10		-- seconds it stays after the fight, or after the mouse l
 local hideAt = 0			-- GetTime() when it hides
 local dismissed = false		-- the player hid it during this fight: it stays hidden until the next one
 
--- A dead player leaves combat while the group still fights the boss: the fight goes on
+-- The game moved this function: the old name no longer exists on the recent clients
+local IsBossFight = C_InstanceEncounter and C_InstanceEncounter.IsEncounterInProgress or IsEncounterInProgress
+
+-- Is someone of the group in combat?
+local function GroupInCombat()
+	local prefix = IsInRaid() and "raid" or "party"
+	for i = 1, GetNumGroupMembers() do
+		local fighting = UnitAffectingCombat(prefix .. i)	-- (false for a unit that doesn't exist)
+		if not issecretvalue(fighting) and fighting then return true end
+	end
+	return false
+end
+
+-- A dead player leaves combat while the group still fights: the fight goes on
 local function InFight()
 	if InCombatLockdown() then return true end
-	return IsEncounterInProgress ~= nil and IsEncounterInProgress()
+	if IsBossFight and IsBossFight() then return true end
+	return UnitIsDeadOrGhost("player") and GroupInCombat()
 end
 
 local function KeepShown()
