@@ -14,11 +14,13 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.21.1.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
+**v0.22.0.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
 The window is flat: plain bars in the class color, a dark title bar, a narrow font with a dark glow, so the text stands out on any bar color. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
 
 A round button with MiniMeter's logo sits on the edge of the minimap: left-click shows or hides the window, right-click shows the next mode, and dragging moves it around the map. The logo also shows in the game's addon list and in the addon compartment under the minimap.
+
+The window can be locked in place, and hidden out of combat: it then shows up when a fight starts, and hides 10 seconds after it ends. Both are off by default, in the options page (Esc > Options > AddOns).
 
 When you enter an instance you were not in last time (a dungeon, a raid, a battleground), and the game's meter holds fights, a popup asks whether to reset it, so that the overall total starts with the instance. It doesn't ask again after a `/reload`, or when you come back into the same instance after dying.
 
@@ -295,6 +297,8 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.20 Adjustable size of the whole window, texts included
 - [x] v0.21 New logo: a grumpy training dummy
 - [x] v0.21.1 Fix: the texts no longer disappear while resizing, and a wider window leaves room for the title
+- [x] v0.21.2 Loads on Retail (Midnight) too
+- [x] v0.22 Lock the window, hide it out of combat, options page
 - [ ] Tooltip on mouse over: the spells and targets of a player
 - [ ] Combat timer, and a live graph of your damage over time
 - [ ] One curve per player on the graph
