@@ -1,7 +1,7 @@
 ## Interface: 16001, 120105, 120107
 ## Title: MiniMeter Forever
 ## Notes: The lightest DPS meter
-## Version: 0.22.0
+## Version: 0.22.1
 ## SavedVariables: MiniMeterDB
 ## IconTexture: Interface\AddOns\MiniMeterForever\Logo
 ## AddonCompartmentFunc: MiniMeter_OnCompartmentClick
