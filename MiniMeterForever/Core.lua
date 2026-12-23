@@ -143,21 +143,6 @@ end
 events.PLAYER_REGEN_ENABLED = MarkDirty
 
 
--- The question asked in a new instance.
-StaticPopupDialogs.MINIMETER_RESET = {
-	text = "MiniMeter: you entered %s.\nReset the meter?",
-	button1 = YES,
-	button2 = NO,
-	OnAccept = function()
-		C_DamageMeter.ResetAllCombatSessions()
-	end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-	preferredIndex = 3,
-}
-
-
 -- Back in the same instance sooner than this, with no reset in between, is the
 -- same run: a corpse run, a trip out to repair. Later, it's a new run.
 local SAME_RUN_TIME = 300		-- seconds
@@ -190,6 +175,8 @@ end
 function events.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
 	local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
 	if instanceType == "none" then
+		-- Left without an answer: hide the question, and ask again next time
+		if ns.HideResetQuestion() then ns.db.lastInstance = nil end
 		if inInstanceID then
 			leftAt = GetTime()		-- we just left an instance
 		end
@@ -201,6 +188,7 @@ function events.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
 	local wasHere = inInstanceID == instanceID
 	inInstanceID = instanceID
 	if wasHere or isReloadingUi then return end
+	ns.HideResetQuestion()		-- it was about another instance
 
 	if instanceID == ns.db.lastInstance and not resetSeen then
 		-- Logged in inside it (a disconnection), or back soon: same run
@@ -211,7 +199,7 @@ function events.PLAYER_ENTERING_WORLD(isInitialLogin, isReloadingUi)
 	ns.db.lastInstance = instanceID
 	resetSeen = false
 	if #C_DamageMeter.GetAvailableCombatSessions() == 0 then return end
-	StaticPopup_Show("MINIMETER_RESET", name)
+	ns.AskReset(name)
 end
 
 -- The frame that receives the events

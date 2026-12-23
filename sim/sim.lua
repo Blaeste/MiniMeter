@@ -112,22 +112,13 @@ end
 -- The game's words for the popup buttons, in the language of the game
 YES, NO = "Yes", "No"
 
--- Popups: the addon describes them in StaticPopupDialogs, StaticPopup_Show shows one
-StaticPopupDialogs = {}
-local popup   -- the popup shown: { which, text, dialog, data }, nil = none
-
-function StaticPopup_Show(which, textArg1, textArg2, data)
-    local dialog = StaticPopupDialogs[which]
-    if not dialog then
-        error(AddonLine() .. "StaticPopup_Show: no dialog '" .. tostring(which) .. "' in StaticPopupDialogs", 0)
-    end
-    if type(dialog.text) ~= "string" then
-        error(AddonLine() .. "StaticPopup_Show: the dialog '" .. which .. "' has no text", 0)
-    end
-    local ok, text = pcall(string.format, dialog.text, textArg1 or "", textArg2 or "")
-    if not ok then error(AddonLine() .. "StaticPopup_Show: " .. text, 0) end
-    popup = { which = which, text = text, dialog = dialog, data = data }
-    return popup
+-- The game's popups: an addon that uses them is blamed for the actions of the game's
+-- own windows. MiniMeter has its own question instead.
+StaticPopupDialogs = setmetatable({}, { __newindex = function()
+    error("StaticPopupDialogs: don't use the game's popups", 2)
+end })
+function StaticPopup_Show()
+    error("StaticPopup_Show: don't use the game's popups", 2)
 end
 
 -- Empties a table and keeps it (WoW's table.wipe)
@@ -520,6 +511,9 @@ function CreateFrame(frameType, name, parent, template)
     local frame = NewWidget(frameType, parent)
     if parent then parent.children[#parent.children + 1] = frame end
     if name then _G[name] = frame end   -- a named frame is also a global, like in WoW
+    if template == "UIPanelButtonTemplate" then   -- the game's red button comes with its font
+        frame:SetNormalFontObject("GameFontNormal")
+    end
     return frame
 end
 
@@ -901,7 +895,6 @@ local function LoadAddon(saved, reloading)
         _G[name] = value
     end
     FireEvent("PLAYER_LOGIN")
-    popup = nil   -- a loading screen closes the popups
     FireEvent("PLAYER_ENTERING_WORLD", not reloading, reloading or false)
 end
 
@@ -944,7 +937,6 @@ local function Reload()
     Wipe(UIParent.children)
     Wipe(Minimap.children)
     GameTooltip:Hide()
-    Wipe(StaticPopupDialogs)
     ns = {}
     LoadAddon(saved, true)
 end
@@ -1069,28 +1061,24 @@ end
 local function EnterZone(name, zoneType, id)
     print("-- enters " .. name)
     zone = { name = name, type = zoneType, id = id }
-    popup = nil   -- a loading screen closes the popups
     FireEvent("PLAYER_ENTERING_WORLD", false, false)
     TickTimers()
 end
 
--- The name of the popup shown, nil if there is none
+-- Is the question "Reset the meter?" shown?
 local function PopupShown()
-    return popup and popup.which
+    return ns.resetQuestion.shown and "MINIMETER_RESET" or nil
 end
 
--- Clicks a button of the popup shown ("button1" or "button2"), then lets the window refresh
+-- Clicks a button of the question ("button1" = Yes or "button2" = No), then lets the window refresh
 local function ClickPopup(button)
-    if not popup then
+    if not PopupShown() then
         Check("a popup to click", nil, "MINIMETER_RESET")
         return
     end
-    local dialog, data = popup.dialog, popup.data
-    print("-- popup: click " .. tostring(dialog[button]))
-    popup = nil
-    local handler = dialog.OnCancel
-    if button == "button1" then handler = dialog.OnAccept end
-    if handler then handler(nil, data) end
+    local clicked = button == "button1" and ns.resetQuestion.yes or ns.resetQuestion.no
+    print("-- popup: click " .. tostring(clicked:GetText()))
+    clicked.scripts.OnClick(clicked, "LeftButton")
     TickTimers()
 end
 
@@ -1331,8 +1319,8 @@ print("-- a new instance: MiniMeter offers to reset the meter, No keeps everythi
 Slash("/mm damage")
 EnterZone("The Deadmines", "party", 36)
 Check("popup in a new instance", PopupShown(), "MINIMETER_RESET")
-Check("popup text", popup and popup.text, "MiniMeter: you entered The Deadmines.\nReset the meter?")
-Check("popup buttons", popup and tostring(popup.dialog.button1) .. "/" .. tostring(popup.dialog.button2), "Yes/No")
+Check("popup text", ns.resetQuestion.text.text, "MiniMeter: you entered The Deadmines.\nReset the meter?")
+Check("popup buttons", ns.resetQuestion.yes:GetText() .. "/" .. ns.resetQuestion.no:GetText(), "Yes/No")
 Check("instance saved", MiniMeterDB.lastInstance, 36)
 ClickPopup("button2")
 CheckWindow("Damage: Current", "1. Tester")
@@ -1384,6 +1372,23 @@ EndFight(10, true)
 TickTimers()
 DumpWindow()
 CheckPercent(1, "75.0%")
+
+print("-- the question left without an answer: it goes away with the loading screen")
+EnterZone("Stratholme", "party", 329)
+Check("the question is asked", PopupShown(), "MINIMETER_RESET")
+local kept = #C_DamageMeter.GetAvailableCombatSessions()
+EnterZone("Eastern Plaguelands", "none", 0)
+Check("left without an answer: no question outside", PopupShown(), nil)
+Check("nothing was reset", #C_DamageMeter.GetAvailableCombatSessions(), kept)
+EnterZone("Stratholme", "party", 329)
+Check("back inside: asked again", PopupShown(), "MINIMETER_RESET")
+EnterZone("Stratholme", "party", 329)
+Check("a teleporter inside keeps the question", PopupShown(), "MINIMETER_RESET")
+ClickPopup("button2")
+EnterZone("Eastern Plaguelands", "none", 0)
+EnterZone("Stratholme", "party", 329)
+Check("answered No, back soon: not asked again", PopupShown(), nil)
+EnterZone("Eastern Plaguelands", "none", 0)
 
 print("-- a new instance with an empty meter: nothing to reset, no question")
 Click("resetButton")

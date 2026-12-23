@@ -14,7 +14,7 @@ WoW Forever runs on the same engine as Retail Midnight (12.x), where addons can 
 
 ## Status
 
-**v0.22.1.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
+**v0.22.2.** MiniMeter shows what each player did in a fight, as the game's meter counts it: the damage done by default, or the healing, absorbs, interrupts, dispels or damage taken. A movable window shows them as bars, live during the fight: rank, name, amount and amount per second, colored by class.
 
 The window is flat: plain bars in the class color, a dark title bar, a narrow font with a dark glow, so the text stands out on any bar color. Each bar starts with the icon of the player's spec, or of their class when the game gives no spec, or a grey square for a pet or a creature. Out of combat, each bar also shows its share of the total, in %. In combat the amounts are secret, so the % is hidden.
 
@@ -22,7 +22,7 @@ A round button with MiniMeter's logo sits on the edge of the minimap: left-click
 
 The window can be locked in place, and hidden out of combat: it then shows up when a fight starts, and hides 10 seconds after it ends. Both are off by default, in the options page (Esc > Options > AddOns).
 
-When you enter an instance you were not in last time (a dungeon, a raid, a battleground), and the game's meter holds fights, a popup asks whether to reset it, so that the overall total starts with the instance. It doesn't ask again after a `/reload`, or when you come back into the same instance after dying.
+When you enter an instance you were not in last time (a dungeon, a raid, a battleground), and the game's meter holds fights, a popup asks whether to reset it, so that the overall total starts with the instance. It doesn't ask again after a `/reload`, or when you come back into the same instance after dying. If you leave without answering, it asks again the next time you enter.
 
 `Mode` goes to the next thing to count, and its tooltip names it. The other buttons of the title bar browse the fights: `<` goes to the fight before, `>` to the fight after, up to the current one, then to the overall total of every fight since the last reset. The mouse wheel over the window does the same: up goes to older fights. The title shows what is counted and which fight: `Damage: Current`, `Damage: Overall`, or the name of a past fight with its position, like `Damage: Hogger (2/3)`. `Reset` empties the game's meter.
 
@@ -115,6 +115,7 @@ flowchart LR
 | `MiniMeterForever/Commands.lua` | The `/mm` and `/minimeter` slash commands. The first word typed is looked up in a table of commands (`show`, `hide`, `reset`, `current`, `overall`, `minimap`, `glow`, `scale`, `help`), then in the modes (`ns.SetMode`). Any other word prints the help. `glow` and `scale` also read the second word, their value. |
 | `MiniMeterForever/UI/MinimapButton.lua` | The round button on the edge of the minimap (`MiniMeterMinimapButton`), with the logo `MiniMeterForever/LogoRound.tga` (64 x 64, `Logo.tga` cut in a circle). Its place is an angle around the map, saved in `MiniMeterDB.minimapAngle`. Left-click calls `ns.SetShown`, right-click moves to the next of `ns.MODES`. `ns.SetMinimapShown` shows or hides it and remembers it in `MiniMeterDB.minimap`. `MiniMeter_OnCompartmentClick`, named in the `.toc`, is called by the game's addon compartment. |
 | `MiniMeterForever/UI/Options.lua` | The page in the game's options (`Settings.RegisterCanvasLayoutCategory`): one checkbox per setting, ticked again each time the page is shown. `ns.OpenOptions` opens it, out of combat only. |
+| `MiniMeterForever/UI/ResetQuestion.lua` | The question "Reset the meter?" of a new instance (`ns.AskReset`, `ns.HideResetQuestion`): our own small window, not one of the game's popups. |
 
 The game's meter returns a new table at each read:
 
@@ -220,11 +221,11 @@ With `autoHide`, the window's ticker also calls `UpdateAutoHide`. During a fight
 3. does nothing if the ID is the one saved in `MiniMeterDB.lastInstance`, no reset was seen, and you left it less than 5 minutes ago (`SAME_RUN_TIME`) or you just logged in inside it: it's the same run (a corpse run, a trip out to repair, a disconnection);
 4. otherwise it's a new run: another instance, or the same one after it was reset, or after more than 5 minutes away. It saves the ID;
 5. does nothing if the game keeps no fight (`C_DamageMeter.GetAvailableCombatSessions()` is empty): there is nothing to reset;
-6. shows the popup `MINIMETER_RESET`, described in the game's table `StaticPopupDialogs`, with the name of the instance. `Yes` calls `C_DamageMeter.ResetAllCombatSessions`, like the `Reset` button. `No`, or `Escape`, keeps everything.
+6. shows MiniMeter's own question (`UI/ResetQuestion.lua`), with the name of the instance. `Yes` calls `C_DamageMeter.ResetAllCombatSessions`, like the `Reset` button. `No` keeps everything. If you leave the instance without answering, the question is hidden, and `lastInstance` is forgotten so that it is asked again.
 
 A reset is seen in the chat: the game's message `INSTANCE_RESET_SUCCESS` (`"%s has been reset."`, in the language of the game) comes as `CHAT_MSG_SYSTEM`. MiniMeter turns it into a pattern and remembers that a reset happened, until the next question. The game sends that message to the player who reset the instance, usually the group leader: for the others, the 5 minutes rule does the job.
 
-The buttons use the game's `YES` and `NO`, in the language of the game. The popup asks for `preferredIndex = 3`, a popup slot the game's own popups leave free.
+The buttons use the game's `YES` and `NO`, in the language of the game. The question doesn't use `StaticPopup_Show`: those popups are shared with the game's own windows, and the game can then blame the addon for protected actions it did itself.
 
 ### Secret values
 
@@ -251,7 +252,7 @@ So MiniMeter computes nothing and sorts nothing in combat: the game gives the da
 - **Fake secret values**: during the scripted fight, every name and amount is a secret, a table that raises an error on arithmetic, comparison, indexing or call. Only the fake widgets reveal them. A calculation on a secret fails at the addon's line, as in game. Two differences: `type()` says `"table"`, and `string.format()` refuses a secret, where the game accepts it.
 - **Strict widgets**: its fake frames, textures, texts and font objects remember what the addon sets: texts, bar values, shown or hidden, points, sizes, colors, textures and fonts. They ignore only a few real methods (dragging, mouse, clamping to the screen). Any other method name raises an error, which catches typos like `SetMinMaxValue`. A method the simulator doesn't know yet raises the same error: add it to its list. Arguments are checked too, at the addon's line: script names (`SetScript("Onclick", ...)`), point names (`"RIGTH"`), draw layers, font objects (`CreateFontString(nil, "OVERLAY", "MiniMeterFonts")`), colors outside 0 to 1, a `SetFont` without its flags, a second value passed to `SetTexture` by mistake. A text without a font refuses `SetText`, like in game.
 - **Drawing**: `sim/html.lua` draws the window in `sim/window.html`, at several steps of the scenario. It places each widget from its points and sizes, like the game, then draws the color textures, the bars, the texts with their font, shadow and justification, and the buttons. The game's icons are drawn as colored squares with two letters. Open the page in a browser to see the look without the game. The file is rewritten at each run, and ignored by git.
-- **Strict events and popups**: registering an event the simulator doesn't send raises an error, like an unknown event in game: a typo such as `PLAYER_ENTERING_WORL` stops at the addon's line. `StaticPopup_Show` with a name that is not in `StaticPopupDialogs` raises an error too.
+- **Strict events and popups**: registering an event the simulator doesn't send raises an error, like an unknown event in game: a typo such as `PLAYER_ENTERING_WORL` stops at the addon's line. `StaticPopup_Show` and `StaticPopupDialogs` raise an error too: MiniMeter must not use the game's popups.
 - **Strict meter**: like the game, the fake `C_DamageMeter` refuses an argument that is not a number, such as `nil` after a typo in a constant's name. It also refuses a secret passed to `GetCombatSessionSource*` or `C_Spell.GetSpellName`. The error starts with the addon's line, and so do the errors of `SetFormattedText`. When the call is the `return` of a function (a tail call), Lua no longer has that function in its stack, so the line is the one that called it.
 - **Read count**: it counts how many times the addon reads the game's meter, to check that the window reads it only when it changed, and never while it's hidden.
 - **Slash commands and `/reload`**: a command like `/mm healing` is found in the `SLASH_*` globals and sent to `SlashCmdList`, as in game. The fake `/reload` keeps only the variables listed after `## SavedVariables` in the `.toc`, and erases every other global the addon created. Then it loads the addon again and gives them back before `PLAYER_LOGIN`.
@@ -300,6 +301,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
 - [x] v0.21.2 Loads on Retail (Midnight) too
 - [x] v0.22 Lock the window, hide it out of combat, options page
 - [x] v0.22.1 Fix: with auto-hide, the window stays while you are dead and your group still fights
+- [x] v0.22.2 The question in a new instance is MiniMeter's own window, no longer a popup of the game; left without an answer, it is asked again
 - [ ] Tooltip on mouse over: the spells and targets of a player
 - [ ] Combat timer, and a live graph of your damage over time
 - [ ] One curve per player on the graph
@@ -331,7 +333,7 @@ The last line must be `All checks passed`. Otherwise, it gives the number of fai
   - Whether the players' GUID is secret in combat. It decides how the planned graph can follow each player.
   - The icons: whether WoW Forever gives a `specIconID`, and whether `CLASS_ICON_TCOORDS` and the sheet of class icons exist there. Without them, the bars show grey squares.
   - Whether the % shows up right after a fight: the window redraws at `PLAYER_REGEN_ENABLED`, and the amounts must no longer be secret by then.
-  - The popup in a new instance: whether `StaticPopupDialogs` and `StaticPopup_Show` work for addons on WoW Forever, the ID that `GetInstanceInfo` gives, and whether the popup shows up in battlegrounds and arenas.
+  - The popup in a new instance: the ID that `GetInstanceInfo` gives, and whether the popup shows up in battlegrounds and arenas.
 
 ## More addons from the same author
 
